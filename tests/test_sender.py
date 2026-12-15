@@ -22,8 +22,8 @@ def ok(detail="accepted"):
     return SendOutcome(True, detail)
 
 
-def fail(detail="no", retryable=False):
-    return SendOutcome(False, detail, retryable=retryable)
+def fail(detail="no", retryable=False, retry_after=None):
+    return SendOutcome(False, detail, retryable=retryable, retry_after=retry_after)
 
 
 class SenderTest(unittest.TestCase):
@@ -59,6 +59,19 @@ class SenderTest(unittest.TestCase):
         self.assertEqual(result.success_count, 1)
         self.assertEqual(result.results[0].attempts, 2)
         self.assertEqual(sleeps, [5])
+
+    def test_retry_after_header_overrides_backoff(self):
+        sleeps = []
+        client = FakeClient([fail("slow down", retryable=True, retry_after=7), ok()])
+        run_campaign(
+            ["6281111111111"],
+            "halo",
+            client,
+            max_attempts=3,
+            retry_delay=5,
+            sleep=sleeps.append,
+        )
+        self.assertEqual(sleeps, [7])
 
     def test_non_retryable_failure_not_retried(self):
         client = FakeClient([fail("bad number"), ok()])

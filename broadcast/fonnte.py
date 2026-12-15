@@ -23,6 +23,18 @@ class SendOutcome:
     ok: bool
     detail: str
     retryable: bool = False
+    retry_after: float | None = None
+
+
+def _retry_after(response: object) -> float | None:
+    """Read a sane Retry-After header (seconds), if the server sent one."""
+    headers = getattr(response, "headers", None)
+    value = headers.get("Retry-After") if hasattr(headers, "get") else None
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return None
+    return seconds if 0 < seconds <= 3600 else None
 
 
 def _short(text: object, secret: str = "") -> str:
@@ -75,6 +87,7 @@ class FonnteClient:
                 False,
                 _short(f"HTTP {status_code}, non-JSON response: {response.text}", self._token),
                 retryable=retryable,
+                retry_after=_retry_after(response),
             )
 
         if status_code == 200 and isinstance(payload, dict) and payload.get("status") is True:
@@ -88,5 +101,8 @@ class FonnteClient:
             detail = _short(getattr(response, "text", ""), self._token)
         retryable = status_code == 429 or status_code >= 500
         return SendOutcome(
-            False, _short(f"HTTP {status_code}: {detail}", self._token), retryable=retryable
+            False,
+            _short(f"HTTP {status_code}: {detail}", self._token),
+            retryable=retryable,
+            retry_after=_retry_after(response),
         )

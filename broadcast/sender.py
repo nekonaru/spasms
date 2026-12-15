@@ -46,7 +46,7 @@ def _send_with_retries(
             return SendResult(
                 number=number, status="GAGAL", detail=outcome.detail, attempts=attempts
             )
-        sleep(retry_delay * attempts)
+        sleep(outcome.retry_after if outcome.retry_after is not None else retry_delay * attempts)
 
 
 def run_campaign(

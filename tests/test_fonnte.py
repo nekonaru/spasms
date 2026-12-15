@@ -4,11 +4,12 @@ from broadcast.fonnte import FonnteClient
 
 
 class FakeResponse:
-    def __init__(self, status_code=200, payload=None, text="", json_error=False):
+    def __init__(self, status_code=200, payload=None, text="", json_error=False, headers=None):
         self.status_code = status_code
         self._payload = payload
         self.text = text
         self._json_error = json_error
+        self.headers = headers or {}
 
     def json(self):
         if self._json_error:
@@ -76,6 +77,21 @@ class FonnteClientTest(unittest.TestCase):
     def test_http_429_is_retryable(self):
         client = make_client(FakeResponse(429, {"status": False, "message": "slow down"}))
         self.assertTrue(client.send("6281234567890", "halo").retryable)
+
+    def test_retry_after_header_is_parsed(self):
+        response = FakeResponse(
+            429, {"status": False, "message": "slow"}, headers={"Retry-After": "7"}
+        )
+        outcome = make_client(response).send("6281234567890", "halo")
+        self.assertEqual(outcome.retry_after, 7.0)
+
+    def test_retry_after_garbage_or_huge_is_ignored(self):
+        for value in ["soon", "-5", "0", "99999"]:
+            with self.subTest(value=value):
+                response = FakeResponse(
+                    429, {"status": False}, headers={"Retry-After": value}
+                )
+                self.assertIsNone(make_client(response).send("6281234567890", "halo").retry_after)
 
     def test_non_dict_payload_fails_safely(self):
         client = make_client(FakeResponse(200, ["unexpected"]))
