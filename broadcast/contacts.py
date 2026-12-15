@@ -1,9 +1,12 @@
 """Loading and normalization of recipient phone numbers.
 
-Accepted input comes from a CSV file (a ``nomor``/``number``/``phone``/
-``target`` column, other columns are ignored) or a plain text file with one
+Accepted input comes from a delimited file (comma, semicolon, or tab; a
+``nomor``/``number``/``phone``/``target`` header cell in any column selects
+that column, other columns are ignored) or a plain text file with one
 number per line. Files may use UTF-8 with or without a BOM and LF or CRLF
-line endings, so a file created on Windows also works in Termux.
+line endings, so a file created on Windows also works in Termux. Letters
+and annotations inside a number field are rejected, never merged into the
+number, so a malformed row cannot silently become a different recipient.
 
 Numbers are normalized to the international form without a leading plus
 sign, for example ``6281234567890``. Only Indonesian mobile numbers are
@@ -23,9 +26,13 @@ MAX_LINES = 20_000
 MAX_LINE_LENGTH = 4_096
 MAX_NUMBERS = 10_000
 
-_HEADER_NAMES = {"nomor", "number", "phone", "target", "no_hp", "nohp", "hp"}
-_MOBILE_RE = re.compile(r"^628\d{7,11}$")
+_HEADER_NAMES = {
+    "nomor", "number", "phone", "target", "no_hp", "nohp", "hp",
+    "telepon", "telp", "no", "nomor_hp", "phone_number", "whatsapp", "wa", "mobile",
+}
+_MOBILE_RE = re.compile(r"^628[1-9]\d{7,10}$")
 _NON_DIGIT_RE = re.compile(r"[^0-9]")
+_SEPARATOR_CHARS = " -.()"
 
 
 def normalize_number(raw: str) -> str:
@@ -37,9 +44,14 @@ def normalize_number(raw: str) -> str:
     text = raw.strip()
     if not text:
         raise ValueError("empty number")
-    if text.startswith("+"):
-        text = text[1:]
-    digits = _NON_DIGIT_RE.sub("", text)
+    text = re.sub(r"^(\+?62)\s*\(0\)", r"\1", text)
+    body = text[1:] if text.startswith("+") else text
+    if any(not (ch.isdigit() or ch in _SEPARATOR_CHARS) for ch in body):
+        raise ValueError("number contains letters or unexpected characters")
+    compact = re.sub(r"\s+", "", body)
+    if re.fullmatch(r"\d+\.0", compact):
+        raise ValueError("number looks like a spreadsheet float, format it as text")
+    digits = _NON_DIGIT_RE.sub("", body)
     if not digits:
         raise ValueError("no digits found")
     if digits.startswith("62"):
@@ -70,11 +82,22 @@ def _read_lines(path: str | Path) -> list[str]:
     return lines
 
 
-def _is_header_row(cells: list[str]) -> bool:
-    if not cells:
-        return False
-    first = cells[0].strip().lstrip("\ufeff").lower()
-    return first in _HEADER_NAMES
+def _header_column(cells: list[str]) -> int | None:
+    for index, cell in enumerate(cells):
+        if cell.strip().lstrip("\ufeff").lower() in _HEADER_NAMES:
+            return index
+    return None
+
+
+def _detect_delimiter(line: str) -> str:
+    best = ","
+    best_count = 0
+    for candidate in (",", ";", "\t"):
+        count = line.count(candidate)
+        if count > best_count:
+            best = candidate
+            best_count = count
+    return best
 
 
 def load_contacts(path: str | Path) -> ContactLoad:
@@ -107,26 +130,36 @@ def load_contacts(path: str | Path) -> ContactLoad:
         (line for line in lines if line.strip() and not line.lstrip().startswith("#")),
         "",
     )
-    first_cell = first_content.split(",", 1)[0]
-    if "," in first_content or _is_header_row([first_cell]):
-        reader = csv.reader(io.StringIO("\n".join(lines)))
+    delimiter = _detect_delimiter(first_content)
+    first_cells = first_content.split(delimiter)
+    if delimiter in first_content or _header_column(first_cells) is not None:
+        reader = csv.reader(io.StringIO("\n".join(lines)), delimiter=delimiter)
         header_checked = False
-        for line_number, row in enumerate(reader, start=1):
-            if not row or not any(cell.strip() for cell in row):
-                continue
-            if row[0].lstrip().startswith("#"):
-                continue
-            if not header_checked:
-                header_checked = True
-                if _is_header_row(row):
+        number_column = 0
+        try:
+            for row in reader:
+                line_number = reader.line_num
+                if not row or not any(cell.strip() for cell in row):
                     continue
-            add(row[0], line_number)
+                if row[0].lstrip().startswith("#"):
+                    continue
+                if not header_checked:
+                    header_checked = True
+                    column = _header_column(row)
+                    if column is not None:
+                        number_column = column
+                        continue
+                raw = row[number_column] if len(row) > number_column else ""
+                add(raw, line_number)
+        except csv.Error as exc:
+            raise ValueError(f"CSV parse error: {exc}") from exc
     else:
         for line_number, line in enumerate(lines, start=1):
             stripped = line.strip()
             if not stripped or stripped.startswith("#"):
                 continue
-            add(stripped.split(",")[0], line_number)
+            raw = stripped.split("\t")[0].split(";")[0].strip()
+            add(raw, line_number)
 
     if len(numbers) > MAX_NUMBERS:
         raise ValueError(f"too many valid numbers (max {MAX_NUMBERS})")

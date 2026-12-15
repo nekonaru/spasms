@@ -15,13 +15,18 @@ class NormalizeNumberTest(unittest.TestCase):
             " 0812-3456-7890 ": "6281234567890",
             "+62 812 3456 7890": "6281234567890",
             "0812.3456.7890": "6281234567890",
+            "+62 (0)81234567890": "6281234567890",
         }
         for raw, expected in cases.items():
             with self.subTest(raw=raw):
                 self.assertEqual(normalize_number(raw), expected)
 
     def test_invalid_forms(self):
-        cases = ["", "abc", "12345", "+442071234567", "62812", "0215551234", "08123"]
+        cases = [
+            "", "abc", "12345", "+442071234567", "62812", "0215551234", "08123",
+            "telp081234567890", "81234567890.0", "081234567890 ext 9",
+            "6280123456789", "081234567", "62 812 3456 7890 ext 9",
+        ]
         for raw in cases:
             with self.subTest(raw=raw):
                 with self.assertRaises(ValueError):
@@ -72,6 +77,35 @@ class LoadContactsTest(unittest.TestCase):
         result = load_contacts(path)
         self.assertEqual(result.numbers, ["6281234567890"])
         self.assertEqual(result.invalid, [])
+
+    def test_txt_tab_annotation_uses_first_field(self):
+        path = self.write_file("085712345678\tBudi9\n".encode())
+        result = load_contacts(path)
+        self.assertEqual(result.numbers, ["6285712345678"])
+        self.assertEqual(result.invalid, [])
+
+    def test_csv_number_column_can_follow_other_columns(self):
+        path = self.write_file(b"nama,nomor\nAna,081234567890\n")
+        result = load_contacts(path)
+        self.assertEqual(result.numbers, ["6281234567890"])
+        self.assertEqual(result.invalid, [])
+
+    def test_semicolon_and_tab_delimited_files(self):
+        semi = self.write_file(b"nomor;nama\n081234567890;Ana\n")
+        tab = self.write_file(b"nomor\tnama\n081234567890\tAna\n")
+        self.assertEqual(load_contacts(semi).numbers, ["6281234567890"])
+        self.assertEqual(load_contacts(tab).numbers, ["6281234567890"])
+
+    def test_embedded_newline_keeps_physical_line_numbers(self):
+        path = self.write_file(b'nomor,nama\n081234567890,"Ana\nMaria"\nsalah\n')
+        result = load_contacts(path)
+        self.assertEqual(result.numbers, ["6281234567890"])
+        self.assertEqual([row.line for row in result.invalid], [4])
+
+    def test_overlong_line_rejected(self):
+        path = self.write_file(("0" * 4100 + "\n").encode())
+        with self.assertRaises(ValueError):
+            load_contacts(path)
 
     def test_missing_file_raises(self):
         with self.assertRaises(OSError):
