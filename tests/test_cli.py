@@ -282,6 +282,19 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("runs alone", err)
 
+    def test_intl_mode_accepts_foreign_number(self):
+        contacts = self.write("c.txt", "+447911123456\n")
+        code, _, _ = self.run_main(
+            ["--contacts", contacts, "--have-consent", "-m", "halo", "-d", "0"]
+        )
+        self.assertEqual(code, 1)
+        FakeClient.script = [ok()]
+        code, _, _ = self.run_main(
+            ["--contacts", contacts, "--have-consent", "-m", "halo", "-d", "0", "--intl"]
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(FakeClient.instances[0].calls[0][0], "447911123456")
+
     def test_all_failures_exit_2(self):
         FakeClient.script = [fail(), fail()]
         code, _, _ = self.run_main(["-n", "081234567890", "-c", "2", "-d", "0"])

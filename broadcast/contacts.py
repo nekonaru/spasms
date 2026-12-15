@@ -35,17 +35,22 @@ _NON_DIGIT_RE = re.compile(r"[^0-9]")
 _SEPARATOR_CHARS = " -.()"
 
 
-def normalize_number(raw: str) -> str:
-    """Normalize one Indonesian mobile number to ``62...`` form.
+def normalize_number(raw: str, allow_intl: bool = False) -> str:
+    """Normalize one phone number to digits without a leading plus sign.
 
-    Raises ValueError with a short reason when the input is not a plausible
-    Indonesian mobile number.
+    Indonesian numbers (``08...``, ``8...``, ``62...``, ``+62...``) become
+    ``62...`` form and are validated as mobile numbers. With
+    ``allow_intl=True``, other country codes are also accepted when they are
+    written explicitly (with ``+`` or a non-Indonesian prefix).
+
+    Raises ValueError with a short reason when the input is not plausible.
     """
     text = raw.strip()
     if not text:
         raise ValueError("empty number")
     text = re.sub(r"^(\+?62)\s*\(0\)", r"\1", text)
-    body = text[1:] if text.startswith("+") else text
+    had_plus = text.startswith("+")
+    body = text[1:] if had_plus else text
     if any(not (ch.isdigit() or ch in _SEPARATOR_CHARS) for ch in body):
         raise ValueError("number contains letters or unexpected characters")
     compact = re.sub(r"\s+", "", body)
@@ -54,17 +59,29 @@ def normalize_number(raw: str) -> str:
     digits = _NON_DIGIT_RE.sub("", body)
     if not digits:
         raise ValueError("no digits found")
+    if had_plus and digits.startswith("0"):
+        raise ValueError("after + the number must start with a country code, not 0")
+
+    normalized = ""
     if digits.startswith("62"):
         normalized = digits
     elif digits.startswith("0"):
         normalized = "62" + digits[1:]
-    elif digits.startswith("8"):
+    elif digits.startswith("8") and not had_plus:
         normalized = "62" + digits
-    else:
+    if normalized and _MOBILE_RE.match(normalized):
+        return normalized
+    if not allow_intl:
+        if normalized:
+            raise ValueError("not an Indonesian mobile number")
         raise ValueError("number must start with 62, 0, or 8")
-    if not _MOBILE_RE.match(normalized):
+    if had_plus or not digits.startswith(("0", "8")):
+        if 8 <= len(digits) <= 15:
+            return digits
+        raise ValueError("international number must have 8 to 15 digits")
+    if normalized:
         raise ValueError("not an Indonesian mobile number")
-    return normalized
+    raise ValueError("number must start with a country code")
 
 
 def _read_lines(path: str | Path) -> list[str]:
@@ -110,7 +127,7 @@ def _detect_delimiter(line: str) -> str:
     return best
 
 
-def load_contacts(path: str | Path) -> ContactLoad:
+def load_contacts(path: str | Path, allow_intl: bool = False) -> ContactLoad:
     """Load recipient numbers from a CSV or plain text file.
 
     Invalid rows are collected with their line numbers instead of raising,
@@ -127,7 +144,7 @@ def load_contacts(path: str | Path) -> ContactLoad:
     def add(raw: str, line_number: int, name: str = "") -> None:
         nonlocal duplicate_count
         try:
-            normalized = normalize_number(raw)
+            normalized = normalize_number(raw, allow_intl)
         except ValueError as exc:
             invalid.append(InvalidRow(line=line_number, raw=raw.strip(), reason=str(exc)))
             return
@@ -188,9 +205,9 @@ def load_contacts(path: str | Path) -> ContactLoad:
     )
 
 
-def load_blocklist(path: str | Path) -> ContactLoad:
+def load_blocklist(path: str | Path, allow_intl: bool = False) -> ContactLoad:
     """Load an opt-out blocklist. Same file formats as contacts."""
-    return load_contacts(path)
+    return load_contacts(path, allow_intl)
 
 
 def file_size(path: str | Path) -> int:

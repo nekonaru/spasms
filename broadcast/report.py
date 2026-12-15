@@ -66,7 +66,7 @@ class CsvResultLog:
         self.close()
 
 
-def load_completed_numbers(path: str | Path) -> set[str]:
+def load_completed_numbers(path: str | Path, allow_intl: bool = False) -> set[str]:
     """Return normalized numbers with at least one OK row in the log."""
     log_path = Path(path)
     if not log_path.exists():
@@ -80,7 +80,7 @@ def load_completed_numbers(path: str | Path) -> set[str]:
             if not raw_number or status != "OK":
                 continue
             try:
-                completed.add(normalize_number(raw_number))
+                completed.add(normalize_number(raw_number, allow_intl))
             except ValueError:
                 continue
     return completed

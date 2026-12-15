@@ -21,6 +21,18 @@ class NormalizeNumberTest(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.assertEqual(normalize_number(raw), expected)
 
+    def test_international_numbers_only_with_flag(self):
+        with self.assertRaises(ValueError):
+            normalize_number("+447911123456")
+        self.assertEqual(normalize_number("+447911123456", allow_intl=True), "447911123456")
+        self.assertEqual(normalize_number("60123456789", allow_intl=True), "60123456789")
+        self.assertEqual(normalize_number("+818012345678", allow_intl=True), "818012345678")
+        self.assertEqual(normalize_number("081234567890", allow_intl=True), "6281234567890")
+        for bad in ["12345", "+081234567890", "+9999999999999999999"]:
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    normalize_number(bad, allow_intl=True)
+
     def test_invalid_forms(self):
         cases = [
             "", "abc", "12345", "+442071234567", "62812", "0215551234", "08123",

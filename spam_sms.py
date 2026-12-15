@@ -182,7 +182,7 @@ def _run_contacts_mode(args: argparse.Namespace) -> int:
         )
 
     try:
-        contacts: ContactLoad = load_contacts(args.contacts)
+        contacts: ContactLoad = load_contacts(args.contacts, args.intl)
     except (OSError, ValueError) as exc:
         return _error(f"cannot read contacts file {args.contacts!r}: {exc}")
     if contacts.invalid:
@@ -194,7 +194,7 @@ def _run_contacts_mode(args: argparse.Namespace) -> int:
     numbers = list(contacts.numbers)
     if args.blocklist:
         try:
-            blocklist = load_blocklist(args.blocklist)
+            blocklist = load_blocklist(args.blocklist, args.intl)
         except (OSError, ValueError) as exc:
             return _error(f"cannot read blocklist file {args.blocklist!r}: {exc}")
         if blocklist.invalid:
@@ -211,7 +211,7 @@ def _run_contacts_mode(args: argparse.Namespace) -> int:
     resumed_count = 0
     if args.resume:
         try:
-            completed = load_completed_numbers(args.log)
+            completed = load_completed_numbers(args.log, args.intl)
         except (OSError, UnicodeDecodeError) as exc:
             return _error(f"cannot read log file {args.log}: {exc}")
         kept = [number for number in numbers if number not in completed]
@@ -290,13 +290,13 @@ def _run_single_mode(args: argparse.Namespace) -> int:
     if args.template:
         return _error("--template belongs to contact-list mode (--contacts)")
     try:
-        number = normalize_number(args.number or "")
+        number = normalize_number(args.number or "", args.intl)
     except ValueError as exc:
         return _error(f"invalid number: {exc}")
 
     if args.blocklist:
         try:
-            blocklist = load_blocklist(args.blocklist)
+            blocklist = load_blocklist(args.blocklist, args.intl)
         except (OSError, ValueError) as exc:
             return _error(f"cannot read blocklist file {args.blocklist!r}: {exc}")
         if blocklist.invalid:
@@ -357,6 +357,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Skip recipients already marked OK in the --log file")
     parser.add_argument("--template", action="store_true",
                         help="Replace {nama} and {nomor} per recipient in contact-list mode")
+    parser.add_argument("--intl", action="store_true",
+                        help="Also accept international numbers written with a country code")
     parser.add_argument("--export-termux-contacts", nargs="?", const="-", metavar="FILE",
                         help="Export Android contacts from Termux as CSV to FILE (or stdout) and exit")
     parser.add_argument("--version", action="version", version=f"spasms {__version__}")
