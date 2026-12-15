@@ -538,6 +538,132 @@ class CliTest(unittest.TestCase):
         self.assertIn("not valid JSON", err1)
         self.assertIn("must be an integer", err2)
 
+    def test_log_overwrite_warning(self):
+        log = self.write(
+            "hasil.csv",
+            "number,status,detail,attempts,timestamp\n6281234567890,OK,x,1,2026-12-15T09:00:00\n",
+        )
+        FakeClient.script = [ok()]
+        code, _, err = self.run_main(["-n", "081234567890", "-c", "1", "-d", "0", "--log", log])
+        self.assertEqual(code, 0)
+        self.assertIn("overwriting existing log", err)
+
+    def test_report_write_failure_is_a_warning(self):
+        FakeClient.script = [ok()]
+        code, _, err = self.run_main(
+            ["-n", "081234567890", "-c", "1", "-d", "0", "--report", self.tmpdir.name]
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("could not write report", err)
+
+    def test_contacts_blocklist_unreadable(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        code, _, err = self.run_main(
+            ["--contacts", contacts, "--blocklist", "missing.txt", "--have-consent", "-m", "x"]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("cannot read blocklist", err)
+
+    def test_resume_with_unreadable_log(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        code, _, err = self.run_main(
+            ["--contacts", contacts, "--have-consent", "-m", "x",
+             "--log", self.tmpdir.name, "--resume"]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("cannot read log file", err)
+
+    def test_contacts_variant_error(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        code, _, err = self.run_main(
+            ["--contacts", contacts, "--have-consent", "--message-file", "missing.txt"]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("cannot read message file", err)
+
+    def test_duplicates_note_and_template_preview(self):
+        contacts = self.write("c.csv", "nomor,nama\n081234567890,Ana\n+6281234567890,Ana\n")
+        code, out, _ = self.run_main(
+            ["--contacts", contacts, "--dry-run", "-m", "Halo {nama}", "--template"]
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("Duplicates skipped: 1", out)
+        self.assertIn("Example message (number masked): Halo Ana", out)
+
+    def test_dry_run_all_blocked(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        blocked = self.write("b.txt", "081234567890\n")
+        code, out, err = self.run_main(["--contacts", contacts, "--blocklist", blocked, "--dry-run"])
+        self.assertEqual(code, 1)
+        self.assertIn("Blocked (opt-out) skipped: 1", out)
+        self.assertIn("no recipients", err)
+
+    def test_no_recipients_left_on_real_send(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        blocked = self.write("b.txt", "081234567890\n")
+        code, _, err = self.run_main(
+            ["--contacts", contacts, "--blocklist", blocked, "--have-consent", "-m", "x"]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("no recipients left", err)
+
+    def test_termux_export_error_stdout_and_skips(self):
+        with mock.patch(
+            "broadcast.termux.subprocess.run", side_effect=FileNotFoundError("termux-contact-list")
+        ):
+            code, _, err = self.run_main(["--export-termux-contacts"], token=None)
+        self.assertEqual(code, 1)
+        self.assertIn("termux-api", err)
+
+        fake = SimpleNamespace(
+            returncode=0,
+            stdout=(
+                '[{"name":"Ana","number":"081234567890"},{"name":"X","number":"123"},'
+                '{"name":"Ana2","number":"081234567890"}]'
+            ),
+            stderr="",
+        )
+        with mock.patch("broadcast.termux.subprocess.run", return_value=fake):
+            code, out, err = self.run_main(["--export-termux-contacts"], token=None)
+        self.assertEqual(code, 0)
+        self.assertIn("nomor,nama", out)
+        self.assertIn("Skipped invalid numbers: 1", err)
+        self.assertIn("Skipped duplicates: 1", err)
+
+        with mock.patch("broadcast.termux.subprocess.run", return_value=fake):
+            code, _, err = self.run_main(["--export-termux-contacts", self.tmpdir.name], token=None)
+        self.assertEqual(code, 1)
+        self.assertIn("cannot write", err)
+
+    def test_status_unreadable_and_many_failures(self):
+        code, _, err = self.run_main(["--status", "missing.csv"], token=None)
+        self.assertEqual(code, 1)
+        self.assertIn("cannot read log file", err)
+        rows = ["number,status,detail,attempts,timestamp"]
+        for index in range(12):
+            rows.append(f"62812000000{index:02d},GAGAL,boom,1,2026-12-15T09:00:00")
+        log = self.write("banyak.csv", "\n".join(rows) + "\n")
+        code, out, _ = self.run_main(["--status", log], token=None)
+        self.assertEqual(code, 0)
+        self.assertIn("... and 2 more failed", out)
+
+    def test_single_blocklist_unreadable_and_invalid(self):
+        code1, _, err1 = self.run_main(["-n", "081234567890", "--blocklist", "missing.txt"])
+        bad = self.write("bad.txt", "bukan-nomor\n")
+        code2, _, err2 = self.run_main(["-n", "081234567890", "--blocklist", bad])
+        self.assertEqual((code1, code2), (1, 1))
+        self.assertIn("cannot read blocklist", err1)
+        self.assertIn("invalid rows", err2)
+
+    def test_export_and_status_cannot_combine(self):
+        log = self.write(
+            "hasil.csv",
+            "number,status,detail,attempts,timestamp\n6281234567890,OK,x,1,2026-12-15T09:00:00\n",
+        )
+        code, _, err = self.run_main(["--export-termux-contacts", "--status", log], token=None)
+        self.assertEqual(code, 1)
+        self.assertIn("cannot be combined", err)
+
     def test_all_failures_exit_2(self):
         FakeClient.script = [fail(), fail()]
         code, _, _ = self.run_main(["-n", "081234567890", "-c", "2", "-d", "0"])

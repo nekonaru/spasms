@@ -2,7 +2,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from broadcast.contacts import load_contacts, load_contacts_files, normalize_number
+from broadcast.contacts import (
+    load_blocklist,
+    load_contacts,
+    load_contacts_files,
+    normalize_number,
+)
 
 
 class NormalizeNumberTest(unittest.TestCase):
@@ -155,6 +160,22 @@ class LoadContactsTest(unittest.TestCase):
         self.assertEqual(len(result.invalid), 1)
         self.assertEqual(result.invalid[0].source, str(bad))
         self.assertEqual(result.invalid[0].line, 2)
+
+    def test_separator_only_and_bare_intl_rejected(self):
+        with self.assertRaises(ValueError):
+            normalize_number("---")
+        with self.assertRaises(ValueError):
+            normalize_number("8123456", allow_intl=True)
+
+    def test_oversized_file_rejected_before_reading(self):
+        path = self.write_file(b"0" * (10 * 1024 * 1024 + 1))
+        with self.assertRaises(ValueError) as caught:
+            load_contacts(path)
+        self.assertIn("too large", str(caught.exception))
+
+    def test_load_blocklist_matches_contacts(self):
+        path = self.write_file(b"081234567890\n")
+        self.assertEqual(load_blocklist(path).numbers, ["6281234567890"])
 
     def test_missing_file_raises(self):
         with self.assertRaises(OSError):

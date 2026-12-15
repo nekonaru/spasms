@@ -15,7 +15,6 @@ accepted.
 
 import csv
 import io
-import os
 import re
 from pathlib import Path
 
@@ -242,6 +241,3 @@ def load_contacts_files(paths: list[str], allow_intl: bool = False) -> ContactLo
         numbers=numbers, invalid=invalid, duplicate_count=duplicate_count, names=names
     )
 
-
-def file_size(path: str | Path) -> int:
-    return os.path.getsize(path)
