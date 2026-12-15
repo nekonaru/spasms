@@ -176,6 +176,33 @@ class SenderTest(unittest.TestCase):
         self.assertTrue(result.interrupted)
         self.assertEqual(result.results, [])
 
+    def test_retry_exhaustion_returns_failure(self):
+        sleeps = []
+        client = FakeClient([fail("boom", retryable=True)] * 3)
+        result = run_campaign(
+            ["6281111111111"],
+            "halo",
+            client,
+            max_attempts=3,
+            retry_delay=5,
+            sleep=sleeps.append,
+        )
+        self.assertEqual(result.failure_count, 1)
+        self.assertEqual(result.results[0].attempts, 3)
+        self.assertEqual(sleeps, [5, 10])  # linear backoff grows
+
+    def test_interrupt_during_inter_recipient_sleep(self):
+        def raising_sleep(_):
+            raise KeyboardInterrupt()
+
+        client = FakeClient([ok(), ok()])
+        result = run_campaign(
+            ["6281111111111", "6282222222222"], "halo", client, delay=1, sleep=raising_sleep
+        )
+        self.assertTrue(result.interrupted)
+        self.assertEqual(len(result.results), 1)
+        self.assertEqual(len(client.calls), 1)
+
     def test_mask_number(self):
         self.assertEqual(mask_number("6281234567890"), "62812****7890")
         self.assertEqual(mask_number("123"), "***")

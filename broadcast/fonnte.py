@@ -55,6 +55,18 @@ def _default_transport(url, headers, data, timeout):
     return requests.post(url, headers=headers, data=data, timeout=timeout)
 
 
+def _is_retryable_status(status_code: int) -> bool:
+    """Transient HTTP failures: timeouts, rate limits, and server errors."""
+    return status_code in (408, 425, 429) or status_code >= 500
+
+
+def _response_text(response: object) -> str:
+    try:
+        return str(getattr(response, "text", "") or "")
+    except Exception:
+        return ""
+
+
 class FonnteClient:
     """Send one message to one number through Fonnte."""
 
@@ -79,18 +91,18 @@ class FonnteClient:
             )
 
         status_code = getattr(response, "status_code", 0)
+        retryable = _is_retryable_status(status_code)
         try:
             payload = response.json()
         except Exception:
-            retryable = status_code == 429 or status_code >= 500
             return SendOutcome(
                 False,
-                _short(f"HTTP {status_code}, non-JSON response: {response.text}", self._token),
+                _short(f"HTTP {status_code}, non-JSON response: {_response_text(response)}", self._token),
                 retryable=retryable,
                 retry_after=_retry_after(response),
             )
 
-        if status_code == 200 and isinstance(payload, dict) and payload.get("status") is True:
+        if 200 <= status_code < 300 and isinstance(payload, dict) and payload.get("status") is True:
             reason = payload.get("message") or payload.get("reason") or "accepted by Fonnte"
             return SendOutcome(True, _short(reason, self._token))
 
@@ -98,8 +110,7 @@ class FonnteClient:
         if isinstance(payload, dict):
             detail = str(payload.get("message") or payload.get("reason") or payload.get("detail") or "")
         if not detail:
-            detail = _short(getattr(response, "text", ""), self._token)
-        retryable = status_code == 429 or status_code >= 500
+            detail = _short(_response_text(response), self._token)
         return SendOutcome(
             False,
             _short(f"HTTP {status_code}: {detail}", self._token),

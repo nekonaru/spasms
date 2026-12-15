@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.2.1
+
+Rilis hardening: respons API lebih kokoh, penjaga dash lebih luas, dan suite test lebih besar.
+
+## Peningkatan
+
+- **Error HTTP sementara di-retry.** Respons 408, 425, dan 429 di-retry seperti 5xx, dan respons 2xx apa pun dengan `status: true` dihitung sukses.
+- **Penanganan respons defensif.** Body respons yang hilang atau teks yang tidak terbaca dari API gagal dengan aman, bukan crash.
+- **Penjaga dash lebih luas.** Script verifikasi kini memindai setiap file teks UTF-8, termasuk yang tanpa ekstensi seperti `LICENSE`.
+- **Suite test lebih besar.** Suite bertambah dari 113 ke 128 test, mencakup jalur error CLI, alias, retry habis, batas input, dan flush log.
+
 ## v0.2.0
 
 Rilis campaign toolkit: nomor internasional, beberapa file kontak, variasi pesan, rate limit, jendela kirim, laporan JSON, dan ringkasan log.

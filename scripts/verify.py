@@ -16,8 +16,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", "htmlcov"}
-TEXT_SUFFIXES = {".py", ".md", ".yml", ".yaml", ".toml", ".txt", ".csv", ".sh"}
 FORBIDDEN = {chr(0x2014): "em dash", chr(0x2013): "en dash"}
+
+
+def decode_text(data: bytes) -> str | None:
+    """Return the text when the file is UTF-8 without NUL bytes, else None."""
+    if b"\x00" in data:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 def run_step(label: str, command: list[str]) -> bool:
@@ -34,13 +43,13 @@ def check_dashes() -> bool:
             continue
         if any(part in SKIP_DIRS for part in path.relative_to(ROOT).parts):
             continue
-        if path.suffix.lower() not in TEXT_SUFFIXES:
-            continue
         try:
-            lines = path.read_text(encoding="utf-8").splitlines()
-        except (OSError, UnicodeDecodeError):
+            text = decode_text(path.read_bytes())
+        except OSError:
             continue
-        for number, line in enumerate(lines, start=1):
+        if text is None:
+            continue
+        for number, line in enumerate(text.splitlines(), start=1):
             for char, name in FORBIDDEN.items():
                 if char in line:
                     offenders.append(f"{path.relative_to(ROOT)}:{number}: contains {name}")

@@ -349,7 +349,7 @@ python3 spam_sms.py --help
 | Check | Requirement |
 |-------|-------------|
 | `python3 scripts/verify.py` | Must print **VERIFY: PASS** (byte-compile clean, tests pass, no em dash or en dash) |
-| `python3 -m unittest discover -s tests -v` | Must pass the full suite (113 tests, no network calls) |
+| `python3 -m unittest discover -s tests -v` | Must pass the full suite (128 tests, no network calls) |
 | `python3 spam_sms.py --help` | Must print usage and exit cleanly, this is the smoke test |
 
 Lint configuration: byte-compilation through `scripts/verify.py` is the enforced syntax check. No separate linter is pinned in this repository.
