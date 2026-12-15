@@ -72,6 +72,7 @@
 | **International numbers** | `--intl` also accepts numbers written with another country code |
 | **Campaign report** | `--report FILE` writes a masked JSON summary with counts, duration, and failures |
 | **Log summary** | `--status FILE` aggregates an existing log and shows the latest per-number status |
+| **Config file** | `--config spasms.json` supplies defaults for long commands, and CLI flags always win |
 
 ### Safety Controls
 
@@ -265,6 +266,22 @@ export FONTE_TOKEN="your-token"
 
 Input limits keep a bad file from freezing the tool: contact files up to 10 MB, 20,000 lines, 4,096 characters per line, and 10,000 numbers, plus messages up to 10,000 characters.
 
+### Config file
+
+Pass `--config spasms.json` to stop retyping long flags. CLI flags always win over file values. Consent, dry-run, resume, and the standalone actions are never read from a file.
+
+```json
+{
+  "contacts": ["contacts.csv"],
+  "blocklist": ["blocklist.txt"],
+  "template": true,
+  "delay": 3,
+  "rate_limit": 20,
+  "window": "09:00-17:00",
+  "log": "hasil.csv"
+}
+```
+
 ---
 
 ## Data Sources
@@ -306,7 +323,8 @@ spasms/
 │   └── dependabot.yml                # weekly pip and actions update alerts
 ├── examples/
 │   ├── contacts.example.csv          # dummy contact file for format reference
-│   └── blocklist.example.txt         # dummy opt-out file for format reference
+│   ├── blocklist.example.txt         # dummy opt-out file for format reference
+│   └── config.example.json           # dummy config file for format reference
 ├── pyproject.toml
 ├── requirements.txt
 ├── LICENSE
@@ -349,7 +367,7 @@ python3 spam_sms.py --help
 | Check | Requirement |
 |-------|-------------|
 | `python3 scripts/verify.py` | Must print **VERIFY: PASS** (byte-compile clean, tests pass, no em dash or en dash) |
-| `python3 -m unittest discover -s tests -v` | Must pass the full suite (128 tests, no network calls) |
+| `python3 -m unittest discover -s tests -v` | Must pass the full suite (147 tests, no network calls) |
 | `python3 spam_sms.py --help` | Must print usage and exit cleanly, this is the smoke test |
 
 Lint configuration: byte-compilation through `scripts/verify.py` is the enforced syntax check. No separate linter is pinned in this repository.
