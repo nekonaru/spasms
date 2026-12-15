@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.2.1
+
+Hardening release: more robust API responses, a wider dash guard, and a larger test suite.
+
+## Improvements
+
+- **Transient HTTP errors retried.** 408, 425, and 429 responses are retried like 5xx, and any 2xx response with `status: true` counts as success.
+- **Defensive response handling.** A missing response body or unreadable text from the API fails safely instead of crashing.
+- **Wider dash guard.** The verify script now scans every UTF-8 text file, including extensionless ones like `LICENSE`.
+- **Larger test suite.** The suite grew from 113 to 128 tests, covering CLI error paths, aliases, retry exhaustion, input limits, and log flushing.
+
 ## v0.2.0
 
 Campaign toolkit release: international numbers, several contact files, message variants, rate limiting, send windows, JSON reports, and log summaries.
