@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.3.0
+
+Rilis file konfigurasi: default yang bisa dipakai ulang untuk perintah panjang, plus pass coverage yang meninggalkan suite di 147 test.
+
+## Fitur baru
+
+- **File konfigurasi.** `--config spasms.json` menyuplai default untuk contacts, blocklist, pesan, template, nomor internasional, delay, jitter, rate limit, window, retry, timeout, log, limit, dan mode variasi.
+- **Flag CLI selalu menang.** Nilai yang diberikan di command line menimpa isi file, dan key yang tidak dikenal ditolak dengan error yang jelas.
+- **Consent bukan key konfigurasi.** `--have-consent`, dry-run, resume, dan aksi mandiri tidak bisa diatur dari file, jadi consent tetap keputusan per run.
+
+## Peningkatan
+
+- **Coverage 98 persen.** Cabang error CLI yang tersisa, jalur ekspor Termux, ringkasan status, dan batas limit kini punya test.
+- **Kode mati dihapus.** Helper ukuran file yang tidak terpakai dihapus.
+
 ## v0.2.1
 
 Rilis hardening: respons API lebih kokoh, penjaga dash lebih luas, dan suite test lebih besar.

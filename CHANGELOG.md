@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.3.0
+
+Config file release: reusable defaults for long commands, plus a coverage pass that leaves the suite at 147 tests.
+
+## New features
+
+- **Config file.** `--config spasms.json` supplies defaults for contacts, blocklist, messages, templates, international numbers, delay, jitter, rate limit, window, retries, timeout, log, limit, and variant mode.
+- **CLI flags always win.** A value given on the command line overrides the file, and unknown keys are rejected with a clear error.
+- **Consent is never a config key.** `--have-consent`, dry-run, resume, and the standalone actions cannot be set from a file, so consent stays a per-run decision.
+
+## Improvements
+
+- **Coverage at 98 percent.** The remaining CLI error branches, Termux export paths, status summaries, and limit boundaries now have tests.
+- **Dead code removed.** An unused file-size helper was deleted.
+
 ## v0.2.1
 
 Hardening release: more robust API responses, a wider dash guard, and a larger test suite.

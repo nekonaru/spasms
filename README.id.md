@@ -72,6 +72,7 @@
 | **Nomor internasional** | `--intl` juga menerima nomor yang ditulis dengan kode negara lain |
 | **Laporan campaign** | `--report FILE` menulis ringkasan JSON ter-mask berisi jumlah, durasi, dan kegagalan |
 | **Ringkasan log** | `--status FILE` merangkum log yang ada dan menampilkan status terakhir per nomor |
+| **File konfigurasi** | `--config spasms.json` menyuplai default untuk perintah panjang, dan flag CLI selalu menang |
 
 ### Kontrol Keamanan
 
@@ -265,6 +266,22 @@ export FONTE_TOKEN="your-token"
 
 Batas input menjaga file yang salah tidak membuat tool macet: file kontak maksimal 10 MB, 20.000 baris, 4.096 karakter per baris, dan 10.000 nomor, plus pesan maksimal 10.000 karakter.
 
+### File konfigurasi
+
+Berikan `--config spasms.json` agar tidak mengetik flag panjang berulang. Flag CLI selalu menang atas nilai di file. Consent, dry-run, resume, dan aksi mandiri tidak pernah dibaca dari file.
+
+```json
+{
+  "contacts": ["contacts.csv"],
+  "blocklist": ["blocklist.txt"],
+  "template": true,
+  "delay": 3,
+  "rate_limit": 20,
+  "window": "09:00-17:00",
+  "log": "hasil.csv"
+}
+```
+
 ---
 
 ## Sumber Data
@@ -349,7 +366,7 @@ python3 spam_sms.py --help
 | Pemeriksaan | Persyaratan |
 |-------------|-------------|
 | `python3 scripts/verify.py` | Harus mencetak **VERIFY: PASS** (byte-compile bersih, test lulus, tanpa em dash atau en dash) |
-| `python3 -m unittest discover -s tests -v` | Harus meluluskan seluruh suite (128 test, tanpa panggilan jaringan) |
+| `python3 -m unittest discover -s tests -v` | Harus meluluskan seluruh suite (147 test, tanpa panggilan jaringan) |
 | `python3 spam_sms.py --help` | Harus mencetak usage dan keluar dengan bersih, ini smoke test-nya |
 
 Konfigurasi lint: byte-compilation melalui `scripts/verify.py` adalah pemeriksaan sintaks yang ditegakkan. Tidak ada linter terpisah yang dipatok di repository ini.
