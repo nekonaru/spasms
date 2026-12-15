@@ -388,6 +388,7 @@ Spasms reads its Fonnte token only from environment variables and never prints i
 | Workflow | Purpose |
 |----------|---------|
 | `ci.yml` | Byte-compile and dash scan, test suite with coverage (at least 80%) on Python 3.10 to 3.13, and a `pip-audit` dependency audit |
+| `publish.yml` | Manual PyPI publish with trusted publishing, runs only after the one-time PyPI setup |
 
 Dependabot checks `requirements.txt` and GitHub Actions for updates every week.
 
