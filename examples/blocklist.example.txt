@@ -1,0 +1,2 @@
+# Dummy opt-out numbers for format demonstration only, one per line.
+081200000099

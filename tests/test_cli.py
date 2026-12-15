@@ -1,0 +1,304 @@
+import contextlib
+import csv
+import io
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+import spam_sms
+from broadcast.fonnte import SendOutcome
+
+
+class FakeClient:
+    script = []
+    instances = []
+
+    def __init__(self, token, timeout=15):
+        self.token = token
+        self.timeout = timeout
+        self.calls = []
+        FakeClient.instances.append(self)
+
+    def send(self, target, message):
+        self.calls.append((target, message))
+        item = FakeClient.script.pop(0)
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+
+def ok():
+    return SendOutcome(True, "accepted")
+
+
+def fail():
+    return SendOutcome(False, "boom")
+
+
+class CliTest(unittest.TestCase):
+    def setUp(self):
+        FakeClient.script = []
+        FakeClient.instances = []
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmpdir.cleanup)
+        patcher = mock.patch.object(spam_sms, "FonnteClient", FakeClient)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def write(self, name, content):
+        path = Path(self.tmpdir.name) / name
+        path.write_text(content, encoding="utf-8")
+        return str(path)
+
+    def run_main(self, argv, token="TESTTOKEN"):
+        out = io.StringIO()
+        err = io.StringIO()
+        env = dict(os.environ)
+        if token is None:
+            env.pop("FONTE_TOKEN", None)
+            env.pop("FONNTE_TOKEN", None)
+        else:
+            env["FONTE_TOKEN"] = token
+        with mock.patch.dict(os.environ, env, clear=True):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = spam_sms.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_single_legacy_mode_repeats(self):
+        FakeClient.script = [ok(), ok(), ok()]
+        code, out, _ = self.run_main(["-n", "081234567890", "-m", "halo", "-c", "3", "-d", "0"])
+        self.assertEqual(code, 0)
+        self.assertEqual(len(FakeClient.instances), 1)
+        calls = FakeClient.instances[0].calls
+        self.assertEqual([c[0] for c in calls], ["6281234567890"] * 3)
+        self.assertNotIn("6281234567890", out)  # masked on screen
+
+    def test_single_dry_run_needs_no_token(self):
+        code, out, _ = self.run_main(
+            ["-n", "081234567890", "-c", "2", "--dry-run"], token=None
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(FakeClient.instances, [])
+        self.assertIn("Dry run", out)
+
+    def test_contacts_dry_run_needs_no_token(self):
+        contacts = self.write("c.csv", "nomor\n081234567890\n085712345678\n")
+        code, out, _ = self.run_main(
+            ["--contacts", contacts, "-m", "halo", "--dry-run"], token=None
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(FakeClient.instances, [])
+        self.assertIn("Recipients: 2", out)
+        self.assertNotIn("6281234567890", out)
+
+    def test_contacts_requires_consent(self):
+        contacts = self.write("c.csv", "nomor\n081234567890\n")
+        code, _, err = self.run_main(["--contacts", contacts, "-m", "halo", "-d", "0"])
+        self.assertEqual(code, 1)
+        self.assertIn("--have-consent", err)
+        self.assertEqual(FakeClient.instances, [])
+
+    def test_contacts_broadcast_partial_failure_exit_2_and_logs(self):
+        contacts = self.write("c.csv", "nomor,nama\n081234567890,Ana\n085712345678,Budi\n")
+        log = str(Path(self.tmpdir.name) / "hasil.csv")
+        FakeClient.script = [ok(), fail()]
+        code, out, _ = self.run_main(
+            ["--contacts", contacts, "--have-consent", "-m", "halo", "-d", "0", "--log", log]
+        )
+        self.assertEqual(code, 2)
+        self.assertNotIn("6281234567890", out)
+        with Path(log).open(encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
+        self.assertEqual([r["status"] for r in rows], ["OK", "GAGAL"])
+        self.assertEqual(rows[0]["number"], "6281234567890")
+
+    def test_contacts_invalid_rows_abort_before_send(self):
+        contacts = self.write("c.csv", "nomor\n081234567890\nsalah\n")
+        code, _, err = self.run_main(
+            ["--contacts", contacts, "--have-consent", "-m", "halo", "-d", "0"]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("line 3", err)
+        self.assertEqual(FakeClient.instances, [])
+
+    def test_blocklist_and_limit(self):
+        contacts = self.write("c.txt", "081234567890\n085712345678\n087812345678\n")
+        blocklist = self.write("block.txt", "085712345678\n")
+        FakeClient.script = [ok()]
+        code, _, _ = self.run_main(
+            [
+                "--contacts", contacts,
+                "--blocklist", blocklist,
+                "--have-consent", "-m", "halo", "-d", "0",
+                "--limit", "1",
+            ]
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(len(FakeClient.instances[0].calls), 1)
+
+    def test_resume_skips_completed(self):
+        contacts = self.write("c.txt", "081234567890\n085712345678\n")
+        log = self.write("hasil.csv", "number,status,detail,attempts\n6281234567890,OK,accepted,1\n")
+        FakeClient.script = [ok()]
+        code, _, _ = self.run_main(
+            [
+                "--contacts", contacts, "--have-consent", "-m", "halo",
+                "-d", "0", "--log", log, "--resume",
+            ]
+        )
+        self.assertEqual(code, 0)
+        calls = FakeClient.instances[0].calls
+        self.assertEqual([c[0] for c in calls], ["6285712345678"])
+
+    def test_missing_token_blocks_send(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        code, _, err = self.run_main(
+            ["--contacts", contacts, "--have-consent", "-m", "halo", "-d", "0"], token=None
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("FONTE_TOKEN", err)
+        self.assertEqual(FakeClient.instances, [])
+
+    def test_count_with_contacts_rejected(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        code, _, err = self.run_main(
+            ["--contacts", contacts, "--have-consent", "-m", "halo", "-c", "3"]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("--count", err)
+
+    def test_both_modes_rejected_and_neither_rejected(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        code1, _, _ = self.run_main(["-n", "081234567890", "--contacts", contacts, "-m", "x"])
+        code2, _, _ = self.run_main(["-m", "x"])
+        self.assertEqual((code1, code2), (1, 1))
+
+    def test_invalid_range_rejected(self):
+        code, _, err = self.run_main(["-n", "081234567890", "--delay=-1"])
+        self.assertEqual(code, 1)
+        self.assertIn("--delay", err)
+
+    def test_argparse_error_exits_1_not_2(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as caught:
+                spam_sms.main(["--limit", "abc"])
+        self.assertEqual(caught.exception.code, 1)
+
+    def test_resume_with_nothing_left_exits_0(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        log = self.write("hasil.csv", "number,status,detail,attempts\n6281234567890,OK,accepted,1\n")
+        code, out, _ = self.run_main(
+            ["--contacts", contacts, "--have-consent", "-m", "halo",
+             "-d", "0", "--log", log, "--resume"]
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("already completed", out)
+        self.assertEqual(FakeClient.instances, [])
+
+    def test_resume_missing_log_rejected_before_dry_run(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        code, _, err = self.run_main(
+            ["--contacts", contacts, "--dry-run", "--resume", "--log", "nope.csv"]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("does not exist", err)
+
+    def test_contacts_dry_run_without_message(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        code, out, _ = self.run_main(["--contacts", contacts, "--dry-run"], token=None)
+        self.assertEqual(code, 0)
+        self.assertIn("Recipients: 1", out)
+
+    def test_resume_in_single_mode_rejected(self):
+        code, _, err = self.run_main(
+            ["-n", "081234567890", "-c", "1", "--log", "x.csv", "--resume"]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("--resume", err)
+
+    def test_log_same_as_contacts_rejected(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        code, _, err = self.run_main(
+            ["--contacts", contacts, "--have-consent", "-m", "halo", "--log", contacts]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("--log", err)
+        self.assertEqual(Path(contacts).read_text(encoding="utf-8"), "081234567890\n")
+
+    def test_unreadable_log_directory_is_clean_error(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        code, _, err = self.run_main(
+            ["--contacts", contacts, "--have-consent", "-m", "halo",
+             "--log", self.tmpdir.name]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("cannot open log file", err)
+
+    def test_template_renders_per_recipient(self):
+        contacts = self.write("c.csv", "nomor,nama\n081234567890,Ana\n085712345678,Budi\n")
+        FakeClient.script = [ok(), ok()]
+        code, _, _ = self.run_main(
+            ["--contacts", contacts, "--have-consent", "-m", "Halo {nama} ({nomor})",
+             "-d", "0", "--template"]
+        )
+        self.assertEqual(code, 0)
+        sent = [call[1] for call in FakeClient.instances[0].calls]
+        self.assertEqual(sent, ["Halo Ana (6281234567890)", "Halo Budi (6285712345678)"])
+
+    def test_without_template_braces_are_literal(self):
+        contacts = self.write("c.csv", "nomor,nama\n081234567890,Ana\n")
+        FakeClient.script = [ok()]
+        self.run_main(["--contacts", contacts, "--have-consent", "-m", "Halo {nama}", "-d", "0"])
+        self.assertEqual(FakeClient.instances[0].calls[0][1], "Halo {nama}")
+
+    def test_template_rejected_in_single_mode(self):
+        code, _, err = self.run_main(["-n", "081234567890", "-m", "halo", "--template"])
+        self.assertEqual(code, 1)
+        self.assertIn("--template", err)
+
+    def test_termux_export_writes_csv(self):
+        target = str(Path(self.tmpdir.name) / "kontak.csv")
+        fake = SimpleNamespace(
+            returncode=0,
+            stdout='[{"name": "Ana", "number": "081234567890"}]',
+            stderr="",
+        )
+        with mock.patch("broadcast.termux.subprocess.run", return_value=fake):
+            code, out, _ = self.run_main(["--export-termux-contacts", target], token=None)
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            Path(target).read_text(encoding="utf-8").splitlines(),
+            ["nomor,nama", "6281234567890,Ana"],
+        )
+
+    def test_termux_export_cannot_combine_with_send(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        code, _, err = self.run_main(
+            ["--export-termux-contacts", "--contacts", contacts]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("runs alone", err)
+
+    def test_all_failures_exit_2(self):
+        FakeClient.script = [fail(), fail()]
+        code, _, _ = self.run_main(["-n", "081234567890", "-c", "2", "-d", "0"])
+        self.assertEqual(code, 2)
+
+    def test_interrupt_exit_130_and_log_flushed(self):
+        contacts = self.write("c.txt", "081234567890\n085712345678\n087812345678\n")
+        log = str(Path(self.tmpdir.name) / "hasil.csv")
+        FakeClient.script = [ok(), KeyboardInterrupt()]
+        code, _, _ = self.run_main(
+            ["--contacts", contacts, "--have-consent", "-m", "halo", "-d", "0", "--log", log]
+        )
+        self.assertEqual(code, 130)
+        with Path(log).open(encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
+        self.assertEqual(len(rows), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
