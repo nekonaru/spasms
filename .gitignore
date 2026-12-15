@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local secrets and personal data (phone numbers)
+.env
+contacts.csv
+blocklist.txt
+hasil.csv
+*.log
+
+# Editors
+.vscode/
+.idea/
