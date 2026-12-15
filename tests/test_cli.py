@@ -310,6 +310,55 @@ class CliTest(unittest.TestCase):
             ["6281234567890", "6285712345678"],
         )
 
+    def test_repeated_message_round_robin(self):
+        FakeClient.script = [ok(), ok(), ok(), ok()]
+        code, _, _ = self.run_main(["-n", "081234567890", "-m", "A", "-m", "B", "-c", "4", "-d", "0"])
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            [call[1] for call in FakeClient.instances[0].calls], ["A", "B", "A", "B"]
+        )
+
+    def test_message_file_with_comments(self):
+        message_file = self.write("pesan.txt", "# komentar\nPagi\n\nSiang\n")
+        FakeClient.script = [ok(), ok()]
+        code, _, _ = self.run_main(
+            ["-n", "081234567890", "--message-file", message_file, "-c", "2", "-d", "0"]
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual([call[1] for call in FakeClient.instances[0].calls], ["Pagi", "Siang"])
+
+    def test_variant_random_uses_known_texts(self):
+        FakeClient.script = [ok() for _ in range(5)]
+        code, _, _ = self.run_main(
+            ["-n", "081234567890", "-m", "A", "-m", "B", "-c", "5", "-d", "0",
+             "--variant-mode", "random"]
+        )
+        self.assertEqual(code, 0)
+        texts = [call[1] for call in FakeClient.instances[0].calls]
+        self.assertEqual(len(texts), 5)
+        self.assertTrue(set(texts) <= {"A", "B"})
+
+    def test_unreadable_and_empty_message_file(self):
+        empty = self.write("kosong.txt", "# hanya komentar\n")
+        code1, _, err1 = self.run_main(["-n", "081234567890", "--message-file", "missing.txt"])
+        code2, _, err2 = self.run_main(["-n", "081234567890", "--message-file", empty])
+        self.assertEqual((code1, code2), (1, 1))
+        self.assertIn("cannot read message file", err1)
+        self.assertIn("no message lines", err2)
+
+    def test_template_with_variants(self):
+        contacts = self.write("c.csv", "nomor,nama\n081234567890,Ana\n085712345678,Budi\n")
+        FakeClient.script = [ok(), ok()]
+        code, _, _ = self.run_main(
+            ["--contacts", contacts, "--have-consent", "-m", "Halo {nama} 1",
+             "-m", "Halo {nama} 2", "--template", "-d", "0"]
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            [call[1] for call in FakeClient.instances[0].calls],
+            ["Halo Ana 1", "Halo Budi 2"],
+        )
+
     def test_all_failures_exit_2(self):
         FakeClient.script = [fail(), fail()]
         code, _, _ = self.run_main(["-n", "081234567890", "-c", "2", "-d", "0"])

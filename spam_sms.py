@@ -22,6 +22,7 @@ Examples:
 
 import argparse
 import os
+import random
 import sys
 from pathlib import Path
 from typing import Callable, NoReturn
@@ -37,6 +38,7 @@ from broadcast.termux import TermuxError, fetch_termux_contacts
 
 DEFAULT_MESSAGE = "Hello, this is an automatic message."
 MAX_MESSAGE_CHARS = 10_000
+MAX_VARIANTS = 100
 EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_PARTIAL = 2
@@ -84,12 +86,53 @@ def _validate_ranges(args: argparse.Namespace) -> str:
             return f"{name} must be between {low} and {high} (got {value})"
     if args.limit is not None and not (1 <= args.limit <= 10_000):
         return f"--limit must be between 1 and 10000 (got {args.limit})"
-    if args.message is not None:
-        if not args.message.strip():
+    for message in args.message or []:
+        if not message.strip():
             return "--message must not be empty"
-        if len(args.message) > MAX_MESSAGE_CHARS:
+        if len(message) > MAX_MESSAGE_CHARS:
             return f"--message must be at most {MAX_MESSAGE_CHARS} characters"
     return ""
+
+
+def _load_variants(args: argparse.Namespace) -> tuple[list[str], str]:
+    """Collect message variants from repeated -m flags and --message-file."""
+    variants = list(args.message or [])
+    if args.message_file:
+        try:
+            text = Path(args.message_file).read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError) as exc:
+            return [], f"cannot read message file {args.message_file!r}: {exc}"
+        lines = [
+            line.strip()
+            for line in text.splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        if not lines:
+            return [], f"message file {args.message_file!r} has no message lines"
+        variants.extend(lines)
+    if len(variants) > MAX_VARIANTS:
+        return [], f"too many message variants (max {MAX_VARIANTS})"
+    for variant in variants:
+        if len(variant) > MAX_MESSAGE_CHARS:
+            return [], f"each message must be at most {MAX_MESSAGE_CHARS} characters"
+    return variants, ""
+
+
+def _variant_picker(variants: list[str], mode: str) -> Callable[[str], str]:
+    if len(variants) == 1:
+        fixed = variants[0]
+        return lambda number: fixed
+    if mode == "random":
+        rng = random.Random()
+        return lambda number: rng.choice(variants)
+    counter = {"index": 0}
+
+    def pick_round_robin(number: str) -> str:
+        text = variants[counter["index"] % len(variants)]
+        counter["index"] += 1
+        return text
+
+    return pick_round_robin
 
 
 def _print_dry_run(numbers: list[str], notes: list[str], repeats: int = 1) -> int:
@@ -167,7 +210,7 @@ def _execute(
 def _run_contacts_mode(args: argparse.Namespace) -> int:
     if args.count is not None:
         return _error("--count belongs to single-number mode and cannot be combined with --contacts")
-    if args.message is None and not args.dry_run:
+    if args.message is None and args.message_file is None and not args.dry_run:
         return _error("--message is required in contact-list mode")
     if args.log:
         input_paths = {Path(path).resolve() for path in args.contacts + (args.blocklist or [])}
@@ -221,6 +264,10 @@ def _run_contacts_mode(args: argparse.Namespace) -> int:
     if args.limit is not None:
         numbers = numbers[: args.limit]
 
+    variants, variant_error = _load_variants(args)
+    if variant_error:
+        return _error(variant_error)
+
     notes = []
     if contacts.duplicate_count:
         notes.append(f"Duplicates skipped: {contacts.duplicate_count}")
@@ -228,16 +275,21 @@ def _run_contacts_mode(args: argparse.Namespace) -> int:
         notes.append(f"Blocked (opt-out) skipped: {blocked_count}")
     if resumed_count:
         notes.append(f"Already completed in log, skipped: {resumed_count}")
+    if len(variants) > 1:
+        notes.append(f"Message variants: {len(variants)} ({args.variant_mode} pick).")
 
-    message_for = None
+    picker = _variant_picker(variants or [""], args.variant_mode)
+    message_for = picker if variants else None
     if args.template:
-        if args.message is None and not args.dry_run:
+        if not variants and not args.dry_run:
             return _error("--template needs --message")
-        template = args.message or ""
+        template = variants[0] if variants else ""
         names = contacts.names
-        message_for = lambda number: render_message(  # noqa: E731
-            template, number, names.get(number, "")
-        )
+        base_picker = picker
+
+        def message_for(number: str) -> str:  # noqa: F811
+            return render_message(base_picker(number), number, names.get(number, ""))
+
         notes.append("Template enabled: {nama} and {nomor} are replaced per recipient.")
         if args.dry_run and numbers:
             preview = render_message(template, mask_number(numbers[0]), names.get(numbers[0], ""))
@@ -258,7 +310,7 @@ def _run_contacts_mode(args: argparse.Namespace) -> int:
         return _error("no recipients left after filtering (check duplicates, blocklist, and log)")
     for note in notes:
         print(note)
-    return _execute(numbers, args.message or "", args, message_for=message_for)
+    return _execute(numbers, variants[0] if variants else "", args, message_for=message_for)
 
 
 def _run_termux_export(args: argparse.Namespace) -> int:
@@ -309,12 +361,18 @@ def _run_single_mode(args: argparse.Namespace) -> int:
         if number in set(blocklist.numbers):
             return _error("number is on the blocklist (opt-out), refusing to send")
 
+    variants, variant_error = _load_variants(args)
+    if variant_error:
+        return _error(variant_error)
+    if not variants:
+        variants = [DEFAULT_MESSAGE]
     repeats = args.count if args.count is not None else 10
     numbers = [number] * repeats
-    message = args.message if args.message is not None else DEFAULT_MESSAGE
+    notes = [f"Message variants: {len(variants)} ({args.variant_mode} pick)."] if len(variants) > 1 else []
     if args.dry_run:
-        return _print_dry_run(numbers, [], repeats=repeats)
-    return _execute(numbers, message, args)
+        return _print_dry_run(numbers, notes, repeats=repeats)
+    picker = _variant_picker(variants, args.variant_mode)
+    return _execute(numbers, variants[0], args, message_for=picker)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -327,8 +385,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("-n", "--number", "--nomor", dest="number",
                         help="Single recipient number, e.g. 081234567890")
-    parser.add_argument("-m", "--message", dest="message",
-                        help="Message text. Required in contact-list mode")
+    parser.add_argument("-m", "--message", dest="message", action="append",
+                        help="Message text, repeatable for variants. Required in contact-list mode")
+    parser.add_argument("--message-file", dest="message_file", metavar="FILE",
+                        help="Read message variants from a file, one per line (# comments skipped)")
+    parser.add_argument("--variant-mode", choices=("round", "random"), default="round",
+                        help="How to pick among message variants (default: round)")
     parser.add_argument("-c", "--count", type=int, default=None,
                         help="Send repetitions in single-number mode (default: 10)")
     parser.add_argument("-d", "--delay", type=float, default=2.0,
