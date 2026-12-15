@@ -11,16 +11,21 @@ First CLI broadcast release: contact-list sending through Fonnte with a dry-run 
 - **Consent and opt-out controls.** Contact-list sending requires `--have-consent`, and `--blocklist` skips opt-out numbers. Numbers are masked in terminal output.
 - **Resumable result log.** Each finished recipient is flushed to a CSV log, and `--resume` continues an interrupted campaign.
 - **Pacing and bounded retries.** Sequential sending with `--delay`, optional `--jitter`, and `--max-attempts` retries for retryable failures.
+- **Message templates.** `--template` replaces `{nama}` and `{nomor}` per recipient, using the name column of the contact file.
+- **Termux contact export.** `--export-termux-contacts` writes the Android contact list as a contacts CSV on Termux, for review before sending.
 
 ## Improvements
 
 - **Modular engine.** The single script is now a thin CLI over a tested `broadcast` package, with the Fonnte transport injectable for offline tests.
 - **Full legacy compatibility.** Single-number mode keeps `-n`, `-m`, `-c`, `-d`, and the `--nomor` alias.
 - **Verified delivery pipeline.** A local verify script, pre-commit hook, CI test matrix with coverage, dependency audit, and weekly Dependabot alerts guard every push.
+- **Hardened input parsing.** The number column is found by header name in comma, semicolon, or tab files, annotated numbers are rejected instead of merged into a wrong recipient, and file, line, and count limits are enforced.
 
 ## Bug fixes
 
-- **Safer response handling.** Non-JSON and error responses from Fonnte are classified cleanly instead of crashing or being miscounted.
+- **Safer response handling.** Non-JSON and error responses from Fonnte are classified cleanly instead of crashing or being miscounted, and token text or terminal control characters in API details are scrubbed.
+- **Log integrity.** A new campaign truncates the log instead of appending a second header, and appends repair a missing trailing newline, so resume never skips or repeats a recipient by accident.
+- **Clean exit codes.** Usage errors exit 1 like other configuration errors, unreadable log paths fail with a clear message, and exit 2 only means a partial send.
 
 ## Breaking changes
 

@@ -58,6 +58,8 @@
 | **Broadcast daftar kontak** | Kirim satu pesan ke setiap nomor valid dalam file kontak CSV atau TXT |
 | **Mode satu nomor** | Mode asli: ulangi satu pesan ke satu nomor dengan `--count` dan `--delay` |
 | **Log hasil dan resume** | Setiap penerima yang selesai langsung ditulis ke log CSV, dan `--resume` melewati nomor yang sudah OK |
+| **Template pesan** | Dengan `--template`, `{nama}` dan `{nomor}` diganti per penerima, memakai kolom nama di file kontakmu |
+| **Ekspor kontak Termux** | `--export-termux-contacts` mengubah daftar kontak Android menjadi CSV kontak di Termux, untuk kamu periksa sebelum mengirim |
 
 ### Kontrol Keamanan
 
@@ -87,6 +89,7 @@
 | **Python** | 3.10 | Wajib ada di Windows, Linux, dan Termux |
 | **requests** | 2.32 (`requirements.txt`) | Satu-satunya dependensi runtime, dipakai untuk panggilan API Fonnte |
 | **Akun dan token Fonnte** | n/a | Disuplai lewat variabel lingkungan `FONTE_TOKEN`, lihat Konfigurasi |
+| **Aplikasi Termux:API dan paket `termux-api`** | n/a | Opsional, hanya untuk `--export-termux-contacts` di Android |
 | **Git** | Versi terbaru apa pun | Opsional, hanya diperlukan untuk clone atau update source |
 
 > [!TIP]
@@ -215,6 +218,8 @@ python3 spam_sms.py -n 081234567890 --dry-run
 - **Melanjutkan broadcast yang terputus:** tambahkan `--resume` pada perintah yang sama dengan file `--log` yang sama
 - **Uji pada subset kecil dulu:** tambahkan `--limit 10` untuk kirim hanya ke 10 penerima pertama
 - **Lewati nomor opt-out:** tambahkan `--blocklist blocklist.txt` (format CSV atau TXT sama seperti kontak)
+- **Personalisasi tiap pesan:** tambahkan `--template` dan pakai `{nama}` atau `{nomor}` di `-m`, misalnya `-m "Halo {nama}, jadwal kamu besok jam 9" --template`
+- **Mulai dari kontak HP (Termux):** `python3 spam_sms.py --export-termux-contacts kontak.csv`, periksa file itu, lalu pakai dengan `--contacts`
 - **Mode satu nomor asli:** `python3 spam_sms.py -n 081234567890 -m "halo" -c 5 -d 3`
 
 Kode keluar: `0` berarti semua penerima berhasil, `2` berarti campaign berjalan tetapi setidaknya satu penerima gagal, `1` berarti error konfigurasi atau preflight menghentikan run sebelum pengiriman, dan `130` berarti kamu menghentikan run dengan Ctrl+C.
@@ -241,7 +246,9 @@ export FONTE_TOKEN="your-token"
 ```
 
 > [!NOTE]
-> Token yang disetel dengan cara ini hanya berlaku untuk sesi terminal saat ini. Buka terminal baru dan setel lagi. Nomor yang tampak salah ditolak pada preflight: hanya nomor mobile Indonesia yang diterima, dalam bentuk nasional (`08...`), polos (`8...`), atau internasional (`62...`, `+62...`).
+> Token yang disetel dengan cara ini hanya berlaku untuk sesi terminal saat ini. Buka terminal baru dan setel lagi. Nomor yang tampak salah ditolak pada preflight: hanya nomor mobile Indonesia yang diterima, dalam bentuk nasional (`08...`), polos (`8...`), atau internasional (`62...`, `+62...`), dan huruf atau catatan di dalam field nomor ditolak, bukan digabungkan ke nomor.
+
+Batas input menjaga file yang salah tidak membuat tool macet: file kontak maksimal 10 MB, 20.000 baris, 4.096 karakter per baris, dan 10.000 nomor, plus pesan maksimal 10.000 karakter.
 
 ---
 
@@ -269,6 +276,8 @@ spasms/
 │   ├── fonnte.py                     # client API Fonnte dengan transport injectable
 │   ├── sender.py                     # pengirim campaign berurutan dengan ritme
 │   ├── report.py                     # log hasil CSV dan pemuatan resume
+│   ├── templating.py                 # render {nama} dan {nomor} per penerima
+│   ├── termux.py                     # ekspor kontak Android melalui Termux
 │   └── models.py                     # dataclass bersama
 ├── tests/                            # unit test, tanpa panggilan jaringan
 ├── scripts/
@@ -324,7 +333,7 @@ python3 spam_sms.py --help
 | Pemeriksaan | Persyaratan |
 |-------------|-------------|
 | `python3 scripts/verify.py` | Harus mencetak **VERIFY: PASS** (byte-compile bersih, test lulus, tanpa em dash atau en dash) |
-| `python3 -m unittest discover -s tests -v` | Harus meluluskan seluruh suite (40 test, tanpa panggilan jaringan) |
+| `python3 -m unittest discover -s tests -v` | Harus meluluskan seluruh suite (78 test, tanpa panggilan jaringan) |
 | `python3 spam_sms.py --help` | Harus mencetak usage dan keluar dengan bersih, ini smoke test-nya |
 
 Konfigurasi lint: byte-compilation melalui `scripts/verify.py` adalah pemeriksaan sintaks yang ditegakkan. Tidak ada linter terpisah yang dipatok di repository ini.
@@ -333,7 +342,7 @@ Konfigurasi lint: byte-compilation melalui `scripts/verify.py` adalah pemeriksaa
 
 ## Keamanan
 
-Spasms hanya membaca token Fonnte dari variabel lingkungan dan tidak pernah mencetaknya atau menulisnya ke log hasil. File kontak, blocklist, dan log hasil diabaikan git karena berisi nomor telepon. Pengiriman memakai HTTPS melalui `requests` dengan verifikasi TLS tetap aktif, timeout di setiap request, rentang angka yang divalidasi, dan tanpa shell command yang dibangun dari input. Dependensi diaudit di CI, dan Dependabot membuka pull request update setiap minggu.
+Spasms hanya membaca token Fonnte dari variabel lingkungan dan tidak pernah mencetaknya atau menulisnya ke log hasil. File yang cocok dengan `contacts*.csv`, `blocklist*.txt`, `hasil*.csv`, `results*.csv`, `*-log.csv`, dan `*.log` diabaikan git karena berisi nomor telepon, jadi jaga juga file data lain tetap privat. Pengiriman memakai HTTPS melalui `requests` dengan verifikasi TLS tetap aktif, timeout di setiap request, rentang angka yang divalidasi, dan tanpa shell command yang dibangun dari input. Dependensi diaudit di CI, dan Dependabot membuka pull request update setiap minggu.
 
 > [!NOTE]
 > Untuk melaporkan kerentanan secara privat, ikuti jalur di [`SECURITY.md`](SECURITY.md). Jangan membuka issue publik yang berisi token atau nomor telepon.
@@ -377,6 +386,13 @@ Setiap penerima yang selesai sudah tertulis di file `--log`. Sambungkan ulang, s
 <summary><b>Bisakah retry mengirim pesan yang sama dua kali?</b></summary>
 
 Bisa. Bila request timeout setelah Fonnte menerimanya, hasilnya tidak diketahui dan retry bisa menggandakan pesan. Default `--max-attempts 1` menghindari ini. Naikkan hanya bila duplikat bisa diterima.
+
+</details>
+
+<details>
+<summary><b>Bagaimana cara mempersonalisasi tiap pesan?</b></summary>
+
+Tambahkan `--template` dan tulis `{nama}` atau `{nomor}` di pesanmu. Nama diambil dari kolom `nama` atau `name` di CSV kontakmu; tanpa nama, `{nama}` menjadi kosong. Pratinjau menampilkan contoh yang sudah dirender dengan nomor ter-mask.
 
 </details>
 

@@ -11,16 +11,21 @@ Rilis broadcast CLI pertama: pengiriman daftar kontak melalui Fonnte dengan prat
 - **Kontrol consent dan opt-out.** Pengiriman daftar kontak wajib memakai `--have-consent`, dan `--blocklist` melewati nomor opt-out. Nomor di-mask di output terminal.
 - **Log hasil yang bisa dilanjutkan.** Setiap penerima yang selesai langsung ditulis ke log CSV, dan `--resume` melanjutkan campaign yang terputus.
 - **Ritme dan retry terbatas.** Pengiriman berurutan dengan `--delay`, opsi `--jitter`, dan retry `--max-attempts` untuk kegagalan yang bisa diulang.
+- **Template pesan.** `--template` mengganti `{nama}` dan `{nomor}` per penerima, memakai kolom nama di file kontak.
+- **Ekspor kontak Termux.** `--export-termux-contacts` menulis daftar kontak Android sebagai CSV kontak di Termux, untuk diperiksa sebelum mengirim.
 
 ## Peningkatan
 
 - **Engine modular.** Script tunggal kini menjadi CLI tipis di atas paket `broadcast` yang teruji, dengan transport Fonnte yang bisa diinjeksi untuk test offline.
 - **Kompatibilitas lama penuh.** Mode satu nomor mempertahankan `-n`, `-m`, `-c`, `-d`, dan alias `--nomor`.
 - **Pipeline pengiriman terverifikasi.** Script verifikasi lokal, pre-commit hook, matriks test CI dengan coverage, audit dependensi, dan alert Dependabot mingguan menjaga setiap push.
+- **Parsing input diperketat.** Kolom nomor ditemukan lewat nama header di file koma, titik koma, atau tab, nomor bercatatan ditolak alih-alih digabung ke penerima yang salah, dan batas ukuran file, baris, serta jumlah ditegakkan.
 
 ## Perbaikan bug
 
-- **Penanganan respons lebih aman.** Respons Fonnte yang non-JSON dan respons error diklasifikasikan dengan bersih, bukan crash atau salah hitung.
+- **Penanganan respons lebih aman.** Respons Fonnte yang non-JSON dan respons error diklasifikasikan dengan bersih, bukan crash atau salah hitung, dan teks token atau karakter kontrol terminal di detail API dibersihkan.
+- **Integritas log.** Campaign baru memotong log alih-alih menambahkan header kedua, dan append memperbaiki newline akhir yang hilang, sehingga resume tidak pernah melewati atau mengulang penerima karena kecelakaan.
+- **Kode keluar bersih.** Error pemakaian argumen keluar dengan kode 1 seperti error konfigurasi lain, path log yang tidak terbaca gagal dengan pesan jelas, dan kode 2 hanya berarti pengiriman sebagian.
 
 ## Perubahan breaking
 

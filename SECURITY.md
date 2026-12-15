@@ -27,4 +27,4 @@ Confirmed issues are fixed in a patch release, described in the changelog and re
 ## Handling notes
 
 - The Fonnte token is read from environment variables only and is never printed or logged. If you ever commit or share a real token, revoke and rotate it in the Fonnte dashboard immediately. Deleting the file is not enough.
-- Contact, blocklist, and result log files contain phone numbers and are gitignored. Keep them private.
+- Contact, blocklist, and result log files contain phone numbers. The patterns `contacts*.csv`, `blocklist*.txt`, `hasil*.csv`, `results*.csv`, `*-log.csv`, and `*.log` are gitignored, so name your data files to match or keep them out of the repository yourself.

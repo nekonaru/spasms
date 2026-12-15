@@ -58,6 +58,8 @@
 | **Contact list broadcast** | Send one message to every valid number in a CSV or TXT contact file |
 | **Single number mode** | The original mode: repeat one message to one number with `--count` and `--delay` |
 | **Result log and resume** | Every finished recipient is flushed to a CSV log, and `--resume` skips numbers already marked OK |
+| **Message templates** | With `--template`, `{nama}` and `{nomor}` are replaced per recipient, using the name column of your contact file |
+| **Termux contact export** | `--export-termux-contacts` turns your Android contact list into a contacts CSV on Termux, for you to review before sending |
 
 ### Safety Controls
 
@@ -87,6 +89,7 @@
 | **Python** | 3.10 | Required on Windows, Linux, and in Termux |
 | **requests** | 2.32 (`requirements.txt`) | The only runtime dependency, used for Fonnte API calls |
 | **Fonnte account and token** | n/a | Supplied through the `FONTE_TOKEN` environment variable, see Configuration |
+| **Termux:API app and `termux-api` package** | n/a | Optional, only for `--export-termux-contacts` on Android |
 | **Git** | Any recent version | Optional, only needed to clone or update the source |
 
 > [!TIP]
@@ -215,6 +218,8 @@ python3 spam_sms.py -n 081234567890 --dry-run
 - **Resume an interrupted broadcast:** add `--resume` to the same command with the same `--log` file
 - **Test on a small subset first:** add `--limit 10` to send to the first 10 recipients only
 - **Skip opt-out numbers:** add `--blocklist blocklist.txt` (same CSV or TXT format as contacts)
+- **Personalize each message:** add `--template` and use `{nama}` or `{nomor}` in `-m`, for example `-m "Halo {nama}, jadwal kamu besok jam 9" --template`
+- **Start from your phone contacts (Termux):** `python3 spam_sms.py --export-termux-contacts kontak.csv`, review the file, then use it with `--contacts`
 - **Original single-number mode:** `python3 spam_sms.py -n 081234567890 -m "hello" -c 5 -d 3`
 
 Exit codes: `0` means every recipient succeeded, `2` means the campaign ran but at least one recipient failed, `1` means a configuration or preflight error stopped the run before sending, and `130` means you interrupted the run with Ctrl+C.
@@ -241,7 +246,9 @@ export FONTE_TOKEN="your-token"
 ```
 
 > [!NOTE]
-> A token set this way lasts only for the current terminal session. Open a new terminal and set it again. Numbers that look wrong are rejected at preflight: only Indonesian mobile numbers are accepted, in national (`08...`), bare (`8...`), or international (`62...`, `+62...`) form.
+> A token set this way lasts only for the current terminal session. Open a new terminal and set it again. Numbers that look wrong are rejected at preflight: only Indonesian mobile numbers are accepted, in national (`08...`), bare (`8...`), or international (`62...`, `+62...`) form, and letters or annotations inside a number field are rejected rather than merged into the number.
+
+Input limits keep a bad file from freezing the tool: contact files up to 10 MB, 20,000 lines, 4,096 characters per line, and 10,000 numbers, plus messages up to 10,000 characters.
 
 ---
 
@@ -269,6 +276,8 @@ spasms/
 │   ├── fonnte.py                     # Fonnte API client with injectable transport
 │   ├── sender.py                     # sequential campaign sender with pacing
 │   ├── report.py                     # CSV result log and resume loading
+│   ├── templating.py                 # {nama} and {nomor} rendering per recipient
+│   ├── termux.py                     # Android contact export through Termux
 │   └── models.py                     # shared dataclasses
 ├── tests/                            # unit tests, no network calls
 ├── scripts/
@@ -324,7 +333,7 @@ python3 spam_sms.py --help
 | Check | Requirement |
 |-------|-------------|
 | `python3 scripts/verify.py` | Must print **VERIFY: PASS** (byte-compile clean, tests pass, no em dash or en dash) |
-| `python3 -m unittest discover -s tests -v` | Must pass the full suite (40 tests, no network calls) |
+| `python3 -m unittest discover -s tests -v` | Must pass the full suite (78 tests, no network calls) |
 | `python3 spam_sms.py --help` | Must print usage and exit cleanly, this is the smoke test |
 
 Lint configuration: byte-compilation through `scripts/verify.py` is the enforced syntax check. No separate linter is pinned in this repository.
@@ -333,7 +342,7 @@ Lint configuration: byte-compilation through `scripts/verify.py` is the enforced
 
 ## Security
 
-Spasms reads its Fonnte token only from environment variables and never prints it or writes it to the result log. Contact, blocklist, and result log files are gitignored because they contain phone numbers. Sending uses HTTPS through `requests` with TLS verification left on, a timeout on every request, validated numeric ranges, and no shell commands built from input. Dependencies are audited in CI, and Dependabot opens update pull requests weekly.
+Spasms reads its Fonnte token only from environment variables and never prints it or writes it to the result log. Files matching `contacts*.csv`, `blocklist*.txt`, `hasil*.csv`, `results*.csv`, `*-log.csv`, and `*.log` are gitignored because they contain phone numbers, so keep any other data file private too. Sending uses HTTPS through `requests` with TLS verification left on, a timeout on every request, validated numeric ranges, and no shell commands built from input. Dependencies are audited in CI, and Dependabot opens update pull requests weekly.
 
 > [!NOTE]
 > To report a vulnerability privately, follow the route in [`SECURITY.md`](SECURITY.md). Do not open a public issue containing tokens or phone numbers.
@@ -377,6 +386,13 @@ Every finished recipient is already flushed to the `--log` file. Reconnect, set 
 <summary><b>Can a retry send the same message twice?</b></summary>
 
 Yes. If a request times out after Fonnte accepted it, the outcome is unknown and a retry can duplicate the message. The default `--max-attempts 1` avoids this. Raise it only when a duplicate is acceptable.
+
+</details>
+
+<details>
+<summary><b>How do I personalize each message?</b></summary>
+
+Add `--template` and write `{nama}` or `{nomor}` in your message. The name comes from a `nama` or `name` column in your contact CSV; without a name, `{nama}` becomes empty. The preview shows the rendered example with the number masked.
 
 </details>
 
