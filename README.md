@@ -367,7 +367,7 @@ python3 spam_sms.py --help
 | Check | Requirement |
 |-------|-------------|
 | `python3 scripts/verify.py` | Must print **VERIFY: PASS** (byte-compile clean, tests pass, no em dash or en dash) |
-| `python3 -m unittest discover -s tests -v` | Must pass the full suite (147 tests, no network calls) |
+| `python3 -m unittest discover -s tests -v` | Must pass the full suite (150 tests, no external network calls) |
 | `python3 spam_sms.py --help` | Must print usage and exit cleanly, this is the smoke test |
 
 Lint configuration: byte-compilation through `scripts/verify.py` is the enforced syntax check. No separate linter is pinned in this repository.
@@ -376,7 +376,7 @@ Lint configuration: byte-compilation through `scripts/verify.py` is the enforced
 
 ## Security
 
-Spasms reads its Fonnte token only from environment variables and never prints it or writes it to the result log. Files matching `contacts*.csv`, `blocklist*.txt`, `hasil*.csv`, `results*.csv`, `*-log.csv`, and `*.log` are gitignored because they contain phone numbers, so keep any other data file private too. Sending uses HTTPS through `requests` with TLS verification left on, a timeout on every request, validated numeric ranges, and no shell commands built from input. Dependencies are audited in CI, and Dependabot opens update pull requests weekly.
+Spasms reads its Fonnte token only from environment variables and never prints it or writes it to the result log. Files matching `contacts*.csv`, `blocklist*.txt`, `hasil*.csv`, `results*.csv`, `*-log.csv`, and `*.log` are gitignored because they contain phone numbers, so keep any other data file private too. On POSIX the result log is created with owner-only permissions (0600). Sending uses HTTPS through `requests` with TLS verification left on, a timeout on every request, validated numeric ranges, and no shell commands built from input. Dependencies are audited in CI, and Dependabot opens update pull requests weekly.
 
 > [!NOTE]
 > To report a vulnerability privately, follow the route in [`SECURITY.md`](SECURITY.md). Do not open a public issue containing tokens or phone numbers.

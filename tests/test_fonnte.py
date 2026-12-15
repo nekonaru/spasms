@@ -1,6 +1,8 @@
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from broadcast.fonnte import FonnteClient
+from broadcast.fonnte import FonnteClient, _default_transport
 
 
 class FakeResponse:
@@ -135,6 +137,54 @@ class FonnteClientTest(unittest.TestCase):
     def test_empty_token_rejected(self):
         with self.assertRaises(ValueError):
             FonnteClient("  ")
+
+
+class LocalServerHandler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", 0))
+        self.server.last_request = {
+            "path": self.path,
+            "auth": self.headers.get("Authorization"),
+            "body": self.rfile.read(length),
+        }
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(b'{"status": true, "id": "abc"}')
+
+    def log_message(self, *args):
+        pass
+
+
+class DefaultTransportIntegrationTest(unittest.TestCase):
+    """Exercise the real requests transport against a local HTTP server."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.server = HTTPServer(("127.0.0.1", 0), LocalServerHandler)
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=5)
+
+    def test_posts_form_data_with_headers(self):
+        url = f"http://127.0.0.1:{self.server.server_port}/send"
+        response = _default_transport(
+            url,
+            headers={"Authorization": "T"},
+            data={"target": "6281234567890", "message": "hi there"},
+            timeout=5,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIs(response.json()["status"], True)
+        request = self.server.last_request
+        self.assertEqual(request["path"], "/send")
+        self.assertEqual(request["auth"], "T")
+        self.assertEqual(request["body"], b"target=6281234567890&message=hi+there")
 
 
 if __name__ == "__main__":

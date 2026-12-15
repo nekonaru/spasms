@@ -1,7 +1,9 @@
+import os
 import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 from broadcast.models import CampaignResult, SendResult
 from broadcast.report import (
@@ -117,6 +119,27 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(report["duration_seconds"], 30.0)
         self.assertEqual(report["failures"][0]["number"], "62857****5678")
         self.assertNotIn("6285712345678", str(report))
+
+    def test_log_permissions_restricted_on_posix(self):
+        tmp = Path(tempfile.mktemp(suffix=".csv"))
+        self.addCleanup(tmp.unlink, missing_ok=True)
+        with mock.patch("broadcast.report.os.name", "posix"), mock.patch(
+            "broadcast.report.os.chmod"
+        ) as chmod:
+            with CsvResultLog(tmp):
+                pass
+        chmod.assert_called_once()
+        self.assertEqual(chmod.call_args.args[1], 0o600)
+        self.assertEqual(chmod.call_args.args[0].name, tmp.name)
+
+    def test_log_permissions_untouched_on_windows(self):
+        tmp = Path(tempfile.mktemp(suffix=".csv"))
+        self.addCleanup(tmp.unlink, missing_ok=True)
+        with mock.patch("broadcast.report.os.chmod") as chmod:
+            with CsvResultLog(tmp):
+                pass
+        if os.name != "posix":
+            chmod.assert_not_called()
 
     def test_malformed_rows_are_ignored(self):
         tmp = Path(tempfile.mktemp(suffix=".csv"))

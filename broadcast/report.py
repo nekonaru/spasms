@@ -6,6 +6,7 @@ the file (needed for resume) but masked on screen by the sender layer.
 """
 
 import csv
+import os
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -25,6 +26,20 @@ def _safe_detail(detail: str) -> str:
     if detail[:1] in _FORMULA_PREFIXES:
         return "'" + detail
     return detail
+
+
+def _restrict_permissions(path: Path) -> None:
+    """The log holds phone numbers, so keep it readable by the owner only.
+
+    On POSIX the file is chmodded to 0600. Windows has no equivalent
+    per-file mode through chmod, so it is left alone there.
+    """
+    if os.name != "posix":
+        return
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
 
 
 class CsvResultLog:
@@ -47,6 +62,7 @@ class CsvResultLog:
         existing_size = self._path.stat().st_size if self._path.exists() else 0
         keep_existing = append and existing_size > 0
         self._handle = self._path.open("a" if append else "w", newline="", encoding="utf-8")
+        _restrict_permissions(self._path)
         self._writer = csv.writer(self._handle)
         if keep_existing:
             if not self._ends_with_newline():

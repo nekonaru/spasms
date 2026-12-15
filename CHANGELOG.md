@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.3.1
+
+Privacy and test release: owner-only log permissions and a real HTTP transport test.
+
+## Bug fixes
+
+- **Owner-only log files.** On POSIX the result log is set to mode 0600 because it holds phone numbers, so other users on the same machine cannot read it.
+
+## Improvements
+
+- **Transport integration test.** The real requests transport is now exercised against a local HTTP server, verifying the Authorization header, form encoding, and response parsing without mocking.
+
 ## v0.3.0
 
 Config file release: reusable defaults for long commands, plus a coverage pass that leaves the suite at 147 tests.

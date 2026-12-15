@@ -367,7 +367,7 @@ python3 spam_sms.py --help
 | Pemeriksaan | Persyaratan |
 |-------------|-------------|
 | `python3 scripts/verify.py` | Harus mencetak **VERIFY: PASS** (byte-compile bersih, test lulus, tanpa em dash atau en dash) |
-| `python3 -m unittest discover -s tests -v` | Harus meluluskan seluruh suite (147 test, tanpa panggilan jaringan) |
+| `python3 -m unittest discover -s tests -v` | Harus meluluskan seluruh suite (150 test, tanpa panggilan jaringan eksternal) |
 | `python3 spam_sms.py --help` | Harus mencetak usage dan keluar dengan bersih, ini smoke test-nya |
 
 Konfigurasi lint: byte-compilation melalui `scripts/verify.py` adalah pemeriksaan sintaks yang ditegakkan. Tidak ada linter terpisah yang dipatok di repository ini.
@@ -376,7 +376,7 @@ Konfigurasi lint: byte-compilation melalui `scripts/verify.py` adalah pemeriksaa
 
 ## Keamanan
 
-Spasms hanya membaca token Fonnte dari variabel lingkungan dan tidak pernah mencetaknya atau menulisnya ke log hasil. File yang cocok dengan `contacts*.csv`, `blocklist*.txt`, `hasil*.csv`, `results*.csv`, `*-log.csv`, dan `*.log` diabaikan git karena berisi nomor telepon, jadi jaga juga file data lain tetap privat. Pengiriman memakai HTTPS melalui `requests` dengan verifikasi TLS tetap aktif, timeout di setiap request, rentang angka yang divalidasi, dan tanpa shell command yang dibangun dari input. Dependensi diaudit di CI, dan Dependabot membuka pull request update setiap minggu.
+Spasms hanya membaca token Fonnte dari variabel lingkungan dan tidak pernah mencetaknya atau menulisnya ke log hasil. File yang cocok dengan `contacts*.csv`, `blocklist*.txt`, `hasil*.csv`, `results*.csv`, `*-log.csv`, dan `*.log` diabaikan git karena berisi nomor telepon, jadi jaga juga file data lain tetap privat. Di POSIX log hasil dibuat dengan izin hanya untuk pemilik (0600). Pengiriman memakai HTTPS melalui `requests` dengan verifikasi TLS tetap aktif, timeout di setiap request, rentang angka yang divalidasi, dan tanpa shell command yang dibangun dari input. Dependensi diaudit di CI, dan Dependabot membuka pull request update setiap minggu.
 
 > [!NOTE]
 > Untuk melaporkan kerentanan secara privat, ikuti jalur di [`SECURITY.md`](SECURITY.md). Jangan membuka issue publik yang berisi token atau nomor telepon.

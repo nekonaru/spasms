@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.3.1
+
+Rilis privasi dan test: izin log hanya untuk pemilik dan test transport HTTP asli.
+
+## Perbaikan bug
+
+- **File log hanya untuk pemilik.** Di POSIX log hasil di-set ke mode 0600 karena berisi nomor telepon, sehingga user lain di mesin yang sama tidak bisa membacanya.
+
+## Peningkatan
+
+- **Test integrasi transport.** Transport requests yang asli kini diuji terhadap server HTTP lokal, memverifikasi header Authorization, encoding form, dan parsing respons tanpa mock.
+
 ## v0.3.0
 
 Rilis file konfigurasi: default yang bisa dipakai ulang untuk perintah panjang, plus pass coverage yang meninggalkan suite di 147 test.
