@@ -98,6 +98,34 @@ class FonnteClientTest(unittest.TestCase):
         outcome = client.send("6281234567890", "halo")
         self.assertFalse(outcome.ok)
 
+    def test_http_408_is_retryable(self):
+        client = make_client(FakeResponse(408, {"status": False, "message": "timeout"}))
+        self.assertTrue(client.send("6281234567890", "halo").retryable)
+
+    def test_any_2xx_with_status_true_is_success(self):
+        client = make_client(FakeResponse(201, {"status": True, "message": "queued"}))
+        self.assertTrue(client.send("6281234567890", "halo").ok)
+
+    def test_transport_returning_none_fails_safely(self):
+        client = make_client(None)
+        outcome = client.send("6281234567890", "halo")
+        self.assertFalse(outcome.ok)
+
+    def test_response_whose_text_raises_fails_safely(self):
+        class HostileResponse:
+            status_code = 500
+
+            def json(self):
+                raise ValueError("not json")
+
+            @property
+            def text(self):
+                raise RuntimeError("boom")
+
+        outcome = make_client(HostileResponse()).send("6281234567890", "halo")
+        self.assertFalse(outcome.ok)
+        self.assertTrue(outcome.retryable)
+
     def test_non_json_response_fails_safely(self):
         client = make_client(FakeResponse(200, text="<html>nope</html>", json_error=True))
         outcome = client.send("6281234567890", "halo")
