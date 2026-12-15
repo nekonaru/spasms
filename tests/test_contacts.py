@@ -67,6 +67,12 @@ class LoadContactsTest(unittest.TestCase):
         self.assertEqual(result.numbers, ["6281234567890"])
         self.assertEqual([row.line for row in result.invalid], [3, 4])
 
+    def test_csv_comment_before_header(self):
+        path = self.write_file(b"# dummy numbers, replace before sending\nnomor,nama\n081234567890,Ana\n")
+        result = load_contacts(path)
+        self.assertEqual(result.numbers, ["6281234567890"])
+        self.assertEqual(result.invalid, [])
+
     def test_missing_file_raises(self):
         with self.assertRaises(OSError):
             load_contacts("definitely-not-there-contacts.csv")

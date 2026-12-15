@@ -110,13 +110,16 @@ def load_contacts(path: str | Path) -> ContactLoad:
     first_cell = first_content.split(",", 1)[0]
     if "," in first_content or _is_header_row([first_cell]):
         reader = csv.reader(io.StringIO("\n".join(lines)))
+        header_checked = False
         for line_number, row in enumerate(reader, start=1):
             if not row or not any(cell.strip() for cell in row):
                 continue
-            if line_number == 1 and _is_header_row(row):
-                continue
             if row[0].lstrip().startswith("#"):
                 continue
+            if not header_checked:
+                header_checked = True
+                if _is_header_row(row):
+                    continue
             add(row[0], line_number)
     else:
         for line_number, line in enumerate(lines, start=1):
