@@ -388,6 +388,7 @@ Spasms hanya membaca token Fonnte dari variabel lingkungan dan tidak pernah menc
 | Workflow | Tujuan |
 |----------|--------|
 | `ci.yml` | Byte-compile dan pemindaian dash, suite test dengan coverage (minimal 80%) di Python 3.10 sampai 3.13, dan audit dependensi `pip-audit` |
+| `publish.yml` | Publish manual ke PyPI dengan trusted publishing, hanya jalan setelah setup PyPI sekali jadi |
 
 Dependabot memeriksa `requirements.txt` dan GitHub Actions untuk update setiap minggu.
 
