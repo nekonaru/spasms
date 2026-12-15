@@ -12,22 +12,48 @@ from .contacts import normalize_number
 from .models import SendResult
 
 LOG_FIELDS = ["number", "status", "detail", "attempts"]
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "|", "%")
+
+
+def _safe_detail(detail: str) -> str:
+    """Neutralize spreadsheet formula injection in server-supplied text."""
+    if detail[:1] in _FORMULA_PREFIXES:
+        return "'" + detail
+    return detail
 
 
 class CsvResultLog:
-    """Append-only CSV writer that flushes after every result."""
+    """CSV writer that flushes after every result.
+
+    With ``append=False`` the file is truncated and a fresh header is
+    written. With ``append=True`` existing rows are kept, and a missing
+    trailing newline (for example after an interrupted transfer) is
+    repaired before the first new row so rows never glue together.
+    """
 
     def __init__(self, path: str | Path, append: bool = False):
         self._path = Path(path)
-        self._needs_header = not (append and self._path.exists() and self._path.stat().st_size > 0)
-        self._handle = self._path.open("a", newline="", encoding="utf-8")
+        existing_size = self._path.stat().st_size if self._path.exists() else 0
+        keep_existing = append and existing_size > 0
+        self._handle = self._path.open("a" if append else "w", newline="", encoding="utf-8")
         self._writer = csv.writer(self._handle)
-        if self._needs_header:
+        if keep_existing:
+            if not self._ends_with_newline():
+                self._handle.write("\n")
+                self._handle.flush()
+        else:
             self._writer.writerow(LOG_FIELDS)
             self._handle.flush()
 
+    def _ends_with_newline(self) -> bool:
+        with self._path.open("rb") as probe:
+            probe.seek(-1, 2)
+            return probe.read(1) == b"\n"
+
     def write(self, result: SendResult) -> None:
-        self._writer.writerow([result.number, result.status, result.detail, result.attempts])
+        self._writer.writerow(
+            [result.number, result.status, _safe_detail(result.detail), result.attempts]
+        )
         self._handle.flush()
 
     def close(self) -> None:
@@ -41,21 +67,20 @@ class CsvResultLog:
 
 
 def load_completed_numbers(path: str | Path) -> set[str]:
-    """Return normalized numbers whose latest recorded status is OK."""
+    """Return normalized numbers with at least one OK row in the log."""
     log_path = Path(path)
     if not log_path.exists():
         return set()
-    latest: dict[str, str] = {}
+    completed: set[str] = set()
     with log_path.open(newline="", encoding="utf-8-sig") as handle:
         reader = csv.DictReader(handle)
         for row in reader:
             raw_number = (row.get("number") or "").strip()
             status = (row.get("status") or "").strip().upper()
-            if not raw_number or status not in {"OK", "GAGAL"}:
+            if not raw_number or status != "OK":
                 continue
             try:
-                normalized = normalize_number(raw_number)
+                completed.add(normalize_number(raw_number))
             except ValueError:
                 continue
-            latest[normalized] = status
-    return {number for number, status in latest.items() if status == "OK"}
+    return completed
