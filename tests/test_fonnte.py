@@ -55,11 +55,32 @@ class FonnteClientTest(unittest.TestCase):
         self.assertFalse(client.send("6281234567890", "halo").retryable)
 
     def test_network_error_is_retryable_and_hides_token(self):
-        client = make_client(error=ConnectionError("refused"))
+        client = make_client(error=ConnectionError("refused for token TESTTOKEN"))
         outcome = client.send("6281234567890", "halo")
         self.assertFalse(outcome.ok)
         self.assertTrue(outcome.retryable)
         self.assertNotIn("TESTTOKEN", outcome.detail)
+        self.assertIn("[redacted]", outcome.detail)
+
+    def test_control_characters_stripped_from_detail(self):
+        client = make_client(FakeResponse(200, {"status": True, "message": "ok\x1b[31m red"}))
+        outcome = client.send("6281234567890", "halo")
+        self.assertTrue(outcome.ok)
+        self.assertNotIn("\x1b", outcome.detail)
+
+    def test_detail_truncated(self):
+        client = make_client(FakeResponse(500, {"status": False, "message": "x" * 5000}))
+        outcome = client.send("6281234567890", "halo")
+        self.assertLessEqual(len(outcome.detail), 200)
+
+    def test_http_429_is_retryable(self):
+        client = make_client(FakeResponse(429, {"status": False, "message": "slow down"}))
+        self.assertTrue(client.send("6281234567890", "halo").retryable)
+
+    def test_non_dict_payload_fails_safely(self):
+        client = make_client(FakeResponse(200, ["unexpected"]))
+        outcome = client.send("6281234567890", "halo")
+        self.assertFalse(outcome.ok)
 
     def test_non_json_response_fails_safely(self):
         client = make_client(FakeResponse(200, text="<html>nope</html>", json_error=True))
