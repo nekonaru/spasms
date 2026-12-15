@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.2.0
+
+Rilis campaign toolkit: nomor internasional, beberapa file kontak, variasi pesan, rate limit, jendela kirim, laporan JSON, dan ringkasan log.
+
+## Fitur baru
+
+- **Nomor internasional.** `--intl` juga menerima nomor yang ditulis dengan kode negara lain, sementara nomor Indonesia tetap dinormalisasi seperti sebelumnya.
+- **Beberapa file kontak dan blocklist.** `--contacts` dan `--blocklist` bisa diulang dan digabung dengan deduplikasi antar file.
+- **Variasi pesan.** Ulangi `-m` atau pakai `--message-file`, dan tiap penerima mendapat variasi berikutnya secara round-robin, atau acak dengan `--variant-mode random`.
+- **Rate limit dan jendela kirim.** `--rate-limit N` membatasi kiriman per menit, dan `--window HH:MM-HH:MM` menunggu di luar jendela, termasuk jendela lewat tengah malam.
+- **Laporan campaign.** `--report FILE` menulis ringkasan JSON ter-mask berisi jumlah, durasi, dan kegagalan, aman untuk dibagikan.
+- **Ringkasan log.** `--status FILE` merangkum log hasil yang ada dan menampilkan status terakhir per nomor.
+- **Dukungan Retry-After.** Bila API meminta melambat, retry menunggu sesuai permintaannya (dibatasi satu jam).
+
+## Peningkatan
+
+- **Log bertimestamp.** Setiap baris hasil membawa timestamp ISO, dan log lama tetap bisa di-resume karena kolom dibaca berdasarkan nama.
+
 ## v0.1.0
 
 Rilis broadcast CLI pertama: pengiriman daftar kontak melalui Fonnte dengan pratinjau dry-run, gerbang consent, blocklist opt-out, log hasil yang bisa dilanjutkan, serta dukungan Windows, Linux, dan Termux.

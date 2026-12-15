@@ -10,6 +10,7 @@ class InvalidRow:
     line: int
     raw: str
     reason: str
+    source: str = ""
 
 
 @dataclass(frozen=True)

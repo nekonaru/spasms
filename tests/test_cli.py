@@ -1,6 +1,7 @@
 import contextlib
 import csv
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -281,6 +282,148 @@ class CliTest(unittest.TestCase):
         )
         self.assertEqual(code, 1)
         self.assertIn("runs alone", err)
+
+    def test_intl_mode_accepts_foreign_number(self):
+        contacts = self.write("c.txt", "+447911123456\n")
+        code, _, _ = self.run_main(
+            ["--contacts", contacts, "--have-consent", "-m", "halo", "-d", "0"]
+        )
+        self.assertEqual(code, 1)
+        FakeClient.script = [ok()]
+        code, _, _ = self.run_main(
+            ["--contacts", contacts, "--have-consent", "-m", "halo", "-d", "0", "--intl"]
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(FakeClient.instances[0].calls[0][0], "447911123456")
+
+    def test_multiple_contact_and_blocklist_files(self):
+        first = self.write("a.txt", "081234567890\n")
+        second = self.write("b.txt", "085712345678\n087812345678\n")
+        blocked = self.write("block.txt", "087812345678\n")
+        FakeClient.script = [ok(), ok()]
+        code, _, _ = self.run_main(
+            ["--contacts", first, "--contacts", second, "--blocklist", blocked,
+             "--have-consent", "-m", "halo", "-d", "0"]
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            [call[0] for call in FakeClient.instances[0].calls],
+            ["6281234567890", "6285712345678"],
+        )
+
+    def test_repeated_message_round_robin(self):
+        FakeClient.script = [ok(), ok(), ok(), ok()]
+        code, _, _ = self.run_main(["-n", "081234567890", "-m", "A", "-m", "B", "-c", "4", "-d", "0"])
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            [call[1] for call in FakeClient.instances[0].calls], ["A", "B", "A", "B"]
+        )
+
+    def test_message_file_with_comments(self):
+        message_file = self.write("pesan.txt", "# komentar\nPagi\n\nSiang\n")
+        FakeClient.script = [ok(), ok()]
+        code, _, _ = self.run_main(
+            ["-n", "081234567890", "--message-file", message_file, "-c", "2", "-d", "0"]
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual([call[1] for call in FakeClient.instances[0].calls], ["Pagi", "Siang"])
+
+    def test_variant_random_uses_known_texts(self):
+        FakeClient.script = [ok() for _ in range(5)]
+        code, _, _ = self.run_main(
+            ["-n", "081234567890", "-m", "A", "-m", "B", "-c", "5", "-d", "0",
+             "--variant-mode", "random"]
+        )
+        self.assertEqual(code, 0)
+        texts = [call[1] for call in FakeClient.instances[0].calls]
+        self.assertEqual(len(texts), 5)
+        self.assertTrue(set(texts) <= {"A", "B"})
+
+    def test_unreadable_and_empty_message_file(self):
+        empty = self.write("kosong.txt", "# hanya komentar\n")
+        code1, _, err1 = self.run_main(["-n", "081234567890", "--message-file", "missing.txt"])
+        code2, _, err2 = self.run_main(["-n", "081234567890", "--message-file", empty])
+        self.assertEqual((code1, code2), (1, 1))
+        self.assertIn("cannot read message file", err1)
+        self.assertIn("no message lines", err2)
+
+    def test_template_with_variants(self):
+        contacts = self.write("c.csv", "nomor,nama\n081234567890,Ana\n085712345678,Budi\n")
+        FakeClient.script = [ok(), ok()]
+        code, _, _ = self.run_main(
+            ["--contacts", contacts, "--have-consent", "-m", "Halo {nama} 1",
+             "-m", "Halo {nama} 2", "--template", "-d", "0"]
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            [call[1] for call in FakeClient.instances[0].calls],
+            ["Halo Ana 1", "Halo Budi 2"],
+        )
+
+    def test_invalid_window_and_rate_limit_rejected(self):
+        code1, _, err1 = self.run_main(["-n", "081234567890", "--window", "9-17"])
+        code2, _, err2 = self.run_main(["-n", "081234567890", "--rate-limit", "9999"])
+        self.assertEqual((code1, code2), (1, 1))
+        self.assertIn("--window", err1)
+        self.assertIn("--rate-limit", err2)
+
+    def test_window_outside_sleeps_until_open(self):
+        sleeps = []
+        with mock.patch.object(spam_sms, "seconds_until_window", return_value=120.0), \
+             mock.patch.object(spam_sms, "_sleep", sleeps.append):
+            FakeClient.script = [ok()]
+            code, _, err = self.run_main(
+                ["-n", "081234567890", "-c", "1", "-d", "0", "--window", "09:00-17:00"]
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(sleeps, [120.0])
+        self.assertIn("Outside the send window", err)
+
+    def test_rate_limit_stretches_gap_between_sends(self):
+        with mock.patch("broadcast.sender.time.sleep") as sleeper:
+            FakeClient.script = [ok(), ok()]
+            code, _, _ = self.run_main(
+                ["-n", "081234567890", "-c", "2", "-d", "0", "--rate-limit", "30"]
+            )
+        self.assertEqual(code, 0)
+        sleeper.assert_called_once_with(2.0)
+
+    def test_report_written_after_send(self):
+        report = str(Path(self.tmpdir.name) / "laporan.json")
+        FakeClient.script = [ok(), fail()]
+        code, _, _ = self.run_main(
+            ["-n", "081234567890", "-c", "2", "-d", "0", "--report", report]
+        )
+        self.assertEqual(code, 2)
+        data = json.loads(Path(report).read_text(encoding="utf-8"))
+        self.assertEqual((data["attempted"], data["ok"], data["failed"]), (2, 1, 1))
+        self.assertNotIn("6281234567890", json.dumps(data))
+
+    def test_report_rejected_with_dry_run(self):
+        code, _, err = self.run_main(["-n", "081234567890", "--dry-run", "--report", "x.json"])
+        self.assertEqual(code, 1)
+        self.assertIn("--report", err)
+
+    def test_status_summarizes_log(self):
+        log = self.write(
+            "hasil.csv",
+            "number,status,detail,attempts,timestamp\n"
+            "6281234567890,OK,accepted,1,2026-12-15T09:00:00\n"
+            "6285712345678,GAGAL,boom,2,2026-12-15T09:01:00\n",
+        )
+        code, out, _ = self.run_main(["--status", log], token=None)
+        self.assertEqual(code, 0)
+        self.assertIn("Rows: 2 (2 unique numbers)", out)
+        self.assertIn("1 OK, 1 failed", out)
+        self.assertNotIn("6285712345678", out)
+
+    def test_status_rejected_with_send_and_empty_log(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        empty = self.write("kosong.csv", "number,status,detail,attempts,timestamp\n")
+        code1, _, _ = self.run_main(["--status", empty, "--contacts", contacts], token=None)
+        code2, _, err2 = self.run_main(["--status", empty], token=None)
+        self.assertEqual((code1, code2), (1, 1))
+        self.assertIn("no result rows", err2)
 
     def test_all_failures_exit_2(self):
         FakeClient.script = [fail(), fail()]
