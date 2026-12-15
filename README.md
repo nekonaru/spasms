@@ -61,6 +61,18 @@
 | **Message templates** | With `--template`, `{nama}` and `{nomor}` are replaced per recipient, using the name column of your contact file |
 | **Termux contact export** | `--export-termux-contacts` turns your Android contact list into a contacts CSV on Termux, for you to review before sending |
 
+### Campaign Control
+
+| Feature | Description |
+|---------|-------------|
+| **Message variants** | Repeat `-m` or use `--message-file`, then pick round-robin (default) or random per recipient |
+| **Rate limiting** | `--rate-limit N` caps sends per minute by stretching the gap between recipients |
+| **Send window** | `--window 09:00-17:00` waits outside the window, overnight windows like `22:00-06:00` work too |
+| **Several files** | `--contacts` and `--blocklist` can be repeated and are merged with cross-file deduplication |
+| **International numbers** | `--intl` also accepts numbers written with another country code |
+| **Campaign report** | `--report FILE` writes a masked JSON summary with counts, duration, and failures |
+| **Log summary** | `--status FILE` aggregates an existing log and shows the latest per-number status |
+
 ### Safety Controls
 
 | Feature | Description |
@@ -220,6 +232,9 @@ python3 spam_sms.py -n 081234567890 --dry-run
 - **Skip opt-out numbers:** add `--blocklist blocklist.txt` (same CSV or TXT format as contacts)
 - **Personalize each message:** add `--template` and use `{nama}` or `{nomor}` in `-m`, for example `-m "Halo {nama}, jadwal kamu besok jam 9" --template`
 - **Start from your phone contacts (Termux):** `python3 spam_sms.py --export-termux-contacts kontak.csv`, review the file, then use it with `--contacts`
+- **Vary the wording:** `-m "Pagi" -m "Siang"` alternates variants, or `--message-file pesan.txt --variant-mode random`
+- **Tune for a longer campaign:** add `--rate-limit 20 --window 09:00-17:00 --report laporan.json`
+- **Review an old log:** `python3 spam_sms.py --status hasil.csv`
 - **Original single-number mode:** `python3 spam_sms.py -n 081234567890 -m "hello" -c 5 -d 3`
 
 Exit codes: `0` means every recipient succeeded, `2` means the campaign ran but at least one recipient failed, `1` means a configuration or preflight error stopped the run before sending, and `130` means you interrupted the run with Ctrl+C.
@@ -246,7 +261,7 @@ export FONTE_TOKEN="your-token"
 ```
 
 > [!NOTE]
-> A token set this way lasts only for the current terminal session. Open a new terminal and set it again. Numbers that look wrong are rejected at preflight: only Indonesian mobile numbers are accepted, in national (`08...`), bare (`8...`), or international (`62...`, `+62...`) form, and letters or annotations inside a number field are rejected rather than merged into the number.
+> A token set this way lasts only for the current terminal session. Open a new terminal and set it again. Numbers that look wrong are rejected at preflight: Indonesian mobile numbers are accepted in national (`08...`), bare (`8...`), or international (`62...`, `+62...`) form, and letters or annotations inside a number field are rejected rather than merged into the number. With `--intl`, numbers written with another country code (such as `+44...`) are accepted too.
 
 Input limits keep a bad file from freezing the tool: contact files up to 10 MB, 20,000 lines, 4,096 characters per line, and 10,000 numbers, plus messages up to 10,000 characters.
 
@@ -277,6 +292,7 @@ spasms/
 │   ├── sender.py                     # sequential campaign sender with pacing
 │   ├── report.py                     # CSV result log and resume loading
 │   ├── templating.py                 # {nama} and {nomor} rendering per recipient
+│   ├── scheduler.py                  # send window parsing and waiting math
 │   ├── termux.py                     # Android contact export through Termux
 │   └── models.py                     # shared dataclasses
 ├── tests/                            # unit tests, no network calls
@@ -333,7 +349,7 @@ python3 spam_sms.py --help
 | Check | Requirement |
 |-------|-------------|
 | `python3 scripts/verify.py` | Must print **VERIFY: PASS** (byte-compile clean, tests pass, no em dash or en dash) |
-| `python3 -m unittest discover -s tests -v` | Must pass the full suite (78 tests, no network calls) |
+| `python3 -m unittest discover -s tests -v` | Must pass the full suite (113 tests, no network calls) |
 | `python3 spam_sms.py --help` | Must print usage and exit cleanly, this is the smoke test |
 
 Lint configuration: byte-compilation through `scripts/verify.py` is the enforced syntax check. No separate linter is pinned in this repository.

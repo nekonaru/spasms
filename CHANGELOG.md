@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.2.0
+
+Campaign toolkit release: international numbers, several contact files, message variants, rate limiting, send windows, JSON reports, and log summaries.
+
+## New features
+
+- **International numbers.** `--intl` also accepts numbers written with another country code, while Indonesian numbers keep their existing normalization.
+- **Several contact and blocklist files.** `--contacts` and `--blocklist` can be repeated and are merged with cross-file deduplication.
+- **Message variants.** Repeat `-m` or use `--message-file`, and each recipient gets the next variant round-robin, or a random one with `--variant-mode random`.
+- **Rate limiting and send windows.** `--rate-limit N` caps sends per minute, and `--window HH:MM-HH:MM` waits outside the window, including overnight windows.
+- **Campaign report.** `--report FILE` writes a masked JSON summary with counts, duration, and failures, safe to share.
+- **Log summary.** `--status FILE` aggregates an existing result log and shows the latest status per number.
+- **Retry-After support.** When the API asks to slow down, the retry waits as long as it asks (capped at one hour).
+
+## Improvements
+
+- **Timestamped logs.** Each result row carries an ISO timestamp, and older logs still resume because columns are read by name.
+
 ## v0.1.0
 
 First CLI broadcast release: contact-list sending through Fonnte with a dry-run preview, consent gate, opt-out blocklist, resumable CSV logs, and Windows, Linux, and Termux support.
