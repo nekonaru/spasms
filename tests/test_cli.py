@@ -128,17 +128,88 @@ class CliTest(unittest.TestCase):
     def test_blocklist_and_limit(self):
         contacts = self.write("c.txt", "081234567890\n085712345678\n087812345678\n")
         blocklist = self.write("block.txt", "085712345678\n")
-        FakeClient.script = [ok()]
+        FakeClient.script = [ok(), ok()]
         code, _, _ = self.run_main(
             [
                 "--contacts", contacts,
                 "--blocklist", blocklist,
                 "--have-consent", "-m", "halo", "-d", "0",
-                "--limit", "1",
+                "--limit", "2",
             ]
         )
         self.assertEqual(code, 0)
-        self.assertEqual(len(FakeClient.instances[0].calls), 1)
+        self.assertEqual(
+            [call[0] for call in FakeClient.instances[0].calls],
+            ["6281234567890", "6287812345678"],
+        )
+
+    def test_nomor_alias(self):
+        FakeClient.script = [ok()]
+        code, _, _ = self.run_main(["--nomor", "081234567890", "-c", "1", "-d", "0"])
+        self.assertEqual(code, 0)
+        self.assertEqual(FakeClient.instances[0].calls[0][0], "6281234567890")
+
+    def test_fonnte_token_alias(self):
+        FakeClient.script = [ok()]
+        with mock.patch.dict(os.environ, {"FONNTE_TOKEN": "ALIAS"}, clear=True):
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = spam_sms.main(["-n", "081234567890", "-c", "1", "-d", "0"])
+        self.assertEqual(code, 0)
+        self.assertEqual(FakeClient.instances[0].token, "ALIAS")
+
+    def test_log_row_is_flushed_before_next_send(self):
+        contacts = self.write("c.txt", "081234567890\n085712345678\n")
+        log = Path(self.tmpdir.name) / "hasil.csv"
+        observed = []
+        original_send = FakeClient.send
+
+        def peeking_send(client_self, target, message):
+            if len(client_self.calls) == 1:
+                observed.append("6281234567890" in log.read_text(encoding="utf-8"))
+            return original_send(client_self, target, message)
+
+        FakeClient.script = [ok(), ok()]
+        with mock.patch.object(FakeClient, "send", peeking_send):
+            code, _, _ = self.run_main(
+                ["--contacts", contacts, "--have-consent", "-m", "h", "-d", "0",
+                 "--log", str(log)]
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(observed, [True])
+
+    def test_dry_run_truncates_long_recipient_list(self):
+        contacts = self.write("c.txt", "".join(f"08120000{index:04d}\n" for index in range(1, 52)))
+        code, out, _ = self.run_main(["--contacts", contacts, "--dry-run"], token=None)
+        self.assertEqual(code, 0)
+        self.assertIn("Recipients: 51", out)
+        self.assertIn("... and 1 more", out)
+
+    def test_single_mode_blocklist_refuses(self):
+        blocklist = self.write("block.txt", "081234567890\n")
+        code, _, err = self.run_main(["-n", "081234567890", "--blocklist", blocklist])
+        self.assertEqual(code, 1)
+        self.assertIn("blocklist", err)
+        self.assertEqual(FakeClient.instances, [])
+
+    def test_misc_preflight_errors(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        bad_block = self.write("bad_block.txt", "bukan-nomor\n")
+        cases = [
+            (["-n", "081234567890", "--limit", "2"], "--limit"),
+            (["--contacts", contacts, "--resume"], "--resume"),
+            (["--contacts", contacts, "--template", "--have-consent"], "required in contact-list mode"),
+            (["--contacts", contacts, "--blocklist", bad_block, "--have-consent", "-m", "x"], "blocklist"),
+            (["--contacts", "missing.csv", "--have-consent", "-m", "x"], "cannot read contacts"),
+            (["-n", "081234567890", "-m", "x" * 10_001], "at most"),
+            (["-n", "bukan-nomor"], "invalid number"),
+            (["-n", "081234567890", "--count", "0"], "--count"),
+        ]
+        for argv, expected in cases:
+            with self.subTest(argv=argv[:2]):
+                code, _, err = self.run_main(argv)
+                self.assertEqual(code, 1)
+                self.assertIn(expected, err)
+        self.assertEqual(FakeClient.instances, [])
 
     def test_resume_skips_completed(self):
         contacts = self.write("c.txt", "081234567890\n085712345678\n")
