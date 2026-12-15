@@ -24,7 +24,7 @@ import argparse
 import os
 import sys
 from pathlib import Path
-from typing import NoReturn
+from typing import Callable, NoReturn
 
 from broadcast import __version__
 from broadcast.contacts import load_blocklist, load_contacts, normalize_number
@@ -32,6 +32,8 @@ from broadcast.fonnte import FonnteClient
 from broadcast.models import ContactLoad, InvalidRow
 from broadcast.report import CsvResultLog, load_completed_numbers
 from broadcast.sender import mask_number, run_campaign
+from broadcast.templating import render_message
+from broadcast.termux import TermuxError, fetch_termux_contacts
 
 DEFAULT_MESSAGE = "Hello, this is an automatic message."
 MAX_MESSAGE_CHARS = 10_000
@@ -104,7 +106,12 @@ def _print_dry_run(numbers: list[str], notes: list[str], repeats: int = 1) -> in
     return EXIT_OK if numbers else EXIT_ERROR
 
 
-def _execute(numbers: list[str], message: str, args: argparse.Namespace) -> int:
+def _execute(
+    numbers: list[str],
+    message: str,
+    args: argparse.Namespace,
+    message_for: "Callable[[str], str] | None" = None,
+) -> int:
     token = _load_token()
     if not token:
         return _error(
@@ -138,6 +145,7 @@ def _execute(numbers: list[str], message: str, args: argparse.Namespace) -> int:
             max_attempts=args.max_attempts,
             retry_delay=args.retry_delay,
             on_result=report,
+            message_for=message_for,
         )
     finally:
         if log is not None:
@@ -221,6 +229,20 @@ def _run_contacts_mode(args: argparse.Namespace) -> int:
     if resumed_count:
         notes.append(f"Already completed in log, skipped: {resumed_count}")
 
+    message_for = None
+    if args.template:
+        if args.message is None and not args.dry_run:
+            return _error("--template needs --message")
+        template = args.message or ""
+        names = contacts.names
+        message_for = lambda number: render_message(  # noqa: E731
+            template, number, names.get(number, "")
+        )
+        notes.append("Template enabled: {nama} and {nomor} are replaced per recipient.")
+        if args.dry_run and numbers:
+            preview = render_message(template, mask_number(numbers[0]), names.get(numbers[0], ""))
+            notes.append(f"Example message (number masked): {preview}")
+
     if args.dry_run:
         if not numbers:
             for note in notes:
@@ -236,12 +258,37 @@ def _run_contacts_mode(args: argparse.Namespace) -> int:
         return _error("no recipients left after filtering (check duplicates, blocklist, and log)")
     for note in notes:
         print(note)
-    return _execute(numbers, args.message, args)
+    return _execute(numbers, args.message or "", args, message_for=message_for)
+
+
+def _run_termux_export(args: argparse.Namespace) -> int:
+    if args.contacts or args.number or args.have_consent or args.dry_run:
+        return _error("--export-termux-contacts runs alone: do not combine it with sending options")
+    try:
+        result = fetch_termux_contacts()
+    except TermuxError as exc:
+        return _error(str(exc))
+    csv_text = result.to_csv()
+    if args.export_termux_contacts == "-":
+        sys.stdout.write(csv_text)
+    else:
+        try:
+            Path(args.export_termux_contacts).write_text(csv_text, encoding="utf-8")
+        except OSError as exc:
+            return _error(f"cannot write {args.export_termux_contacts}: {exc}")
+        print(f"Exported {len(result.contacts)} contacts to {args.export_termux_contacts}")
+    if result.invalid_count:
+        print(f"Skipped invalid numbers: {result.invalid_count}", file=sys.stderr)
+    if result.duplicate_count:
+        print(f"Skipped duplicates: {result.duplicate_count}", file=sys.stderr)
+    return EXIT_OK
 
 
 def _run_single_mode(args: argparse.Namespace) -> int:
     if args.resume:
         return _error("--resume belongs to contact-list mode (--contacts)")
+    if args.template:
+        return _error("--template belongs to contact-list mode (--contacts)")
     try:
         number = normalize_number(args.number or "")
     except ValueError as exc:
@@ -308,6 +355,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Write one CSV result row per finished recipient")
     parser.add_argument("--resume", action="store_true",
                         help="Skip recipients already marked OK in the --log file")
+    parser.add_argument("--template", action="store_true",
+                        help="Replace {nama} and {nomor} per recipient in contact-list mode")
+    parser.add_argument("--export-termux-contacts", nargs="?", const="-", metavar="FILE",
+                        help="Export Android contacts from Termux as CSV to FILE (or stdout) and exit")
     parser.add_argument("--version", action="version", version=f"spasms {__version__}")
     return parser
 
@@ -319,6 +370,8 @@ def main(argv: list[str] | None = None) -> int:
     range_error = _validate_ranges(args)
     if range_error:
         return _error(range_error)
+    if args.export_termux_contacts is not None:
+        return _run_termux_export(args)
     if args.contacts and args.number:
         return _error("give either --number or --contacts, not both")
     if not args.contacts and not args.number:

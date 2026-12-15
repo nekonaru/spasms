@@ -17,6 +17,7 @@ from .models import CampaignResult, SendResult
 
 ResultCallback = Callable[[SendResult, int, int], None]
 SleepFn = Callable[[float], None]
+MessageFor = Callable[[str], str]
 
 
 def mask_number(number: str) -> str:
@@ -58,8 +59,9 @@ def run_campaign(
     sleep: SleepFn = time.sleep,
     rng: random.Random | None = None,
     on_result: ResultCallback | None = None,
+    message_for: MessageFor | None = None,
 ) -> CampaignResult:
-    """Send ``message`` to every number in order.
+    """Send ``message`` (or ``message_for(number)``) to every number in order.
 
     KeyboardInterrupt stops the campaign cleanly: results collected so far
     are returned with ``interrupted=True`` instead of losing the run.
@@ -69,8 +71,9 @@ def run_campaign(
     rand = rng or random.Random()
     try:
         for index, number in enumerate(numbers, start=1):
+            text = message_for(number) if message_for is not None else message
             result = _send_with_retries(
-                client, number, message, max_attempts, retry_delay, sleep
+                client, number, text, max_attempts, retry_delay, sleep
             )
             results.append(result)
             if on_result is not None:

@@ -82,9 +82,19 @@ def _read_lines(path: str | Path) -> list[str]:
     return lines
 
 
+_NAME_HEADERS = {"nama", "name", "full_name", "fullname"}
+
+
 def _header_column(cells: list[str]) -> int | None:
     for index, cell in enumerate(cells):
         if cell.strip().lstrip("\ufeff").lower() in _HEADER_NAMES:
+            return index
+    return None
+
+
+def _name_column(cells: list[str]) -> int | None:
+    for index, cell in enumerate(cells):
+        if cell.strip().lstrip("\ufeff").lower() in _NAME_HEADERS:
             return index
     return None
 
@@ -109,11 +119,12 @@ def load_contacts(path: str | Path) -> ContactLoad:
     """
     lines = _read_lines(path)
     numbers: list[str] = []
+    names: dict[str, str] = {}
     seen: set[str] = set()
     invalid: list[InvalidRow] = []
     duplicate_count = 0
 
-    def add(raw: str, line_number: int) -> None:
+    def add(raw: str, line_number: int, name: str = "") -> None:
         nonlocal duplicate_count
         try:
             normalized = normalize_number(raw)
@@ -125,6 +136,8 @@ def load_contacts(path: str | Path) -> ContactLoad:
             return
         seen.add(normalized)
         numbers.append(normalized)
+        if name.strip():
+            names[normalized] = name.strip()
 
     first_content = next(
         (line for line in lines if line.strip() and not line.lstrip().startswith("#")),
@@ -136,6 +149,7 @@ def load_contacts(path: str | Path) -> ContactLoad:
         reader = csv.reader(io.StringIO("\n".join(lines)), delimiter=delimiter)
         header_checked = False
         number_column = 0
+        name_column: int | None = None
         try:
             for row in reader:
                 line_number = reader.line_num
@@ -148,9 +162,15 @@ def load_contacts(path: str | Path) -> ContactLoad:
                     column = _header_column(row)
                     if column is not None:
                         number_column = column
+                        name_column = _name_column(row)
                         continue
                 raw = row[number_column] if len(row) > number_column else ""
-                add(raw, line_number)
+                name = (
+                    row[name_column]
+                    if name_column is not None and len(row) > name_column
+                    else ""
+                )
+                add(raw, line_number, name)
         except csv.Error as exc:
             raise ValueError(f"CSV parse error: {exc}") from exc
     else:
@@ -163,7 +183,9 @@ def load_contacts(path: str | Path) -> ContactLoad:
 
     if len(numbers) > MAX_NUMBERS:
         raise ValueError(f"too many valid numbers (max {MAX_NUMBERS})")
-    return ContactLoad(numbers=numbers, invalid=invalid, duplicate_count=duplicate_count)
+    return ContactLoad(
+        numbers=numbers, invalid=invalid, duplicate_count=duplicate_count, names=names
+    )
 
 
 def load_blocklist(path: str | Path) -> ContactLoad:

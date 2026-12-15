@@ -1,6 +1,6 @@
 """Shared data types for a broadcast campaign."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -19,6 +19,7 @@ class ContactLoad:
     numbers: list[str]
     invalid: list[InvalidRow]
     duplicate_count: int = 0
+    names: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

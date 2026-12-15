@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import spam_sms
@@ -235,6 +236,51 @@ class CliTest(unittest.TestCase):
         )
         self.assertEqual(code, 1)
         self.assertIn("cannot open log file", err)
+
+    def test_template_renders_per_recipient(self):
+        contacts = self.write("c.csv", "nomor,nama\n081234567890,Ana\n085712345678,Budi\n")
+        FakeClient.script = [ok(), ok()]
+        code, _, _ = self.run_main(
+            ["--contacts", contacts, "--have-consent", "-m", "Halo {nama} ({nomor})",
+             "-d", "0", "--template"]
+        )
+        self.assertEqual(code, 0)
+        sent = [call[1] for call in FakeClient.instances[0].calls]
+        self.assertEqual(sent, ["Halo Ana (6281234567890)", "Halo Budi (6285712345678)"])
+
+    def test_without_template_braces_are_literal(self):
+        contacts = self.write("c.csv", "nomor,nama\n081234567890,Ana\n")
+        FakeClient.script = [ok()]
+        self.run_main(["--contacts", contacts, "--have-consent", "-m", "Halo {nama}", "-d", "0"])
+        self.assertEqual(FakeClient.instances[0].calls[0][1], "Halo {nama}")
+
+    def test_template_rejected_in_single_mode(self):
+        code, _, err = self.run_main(["-n", "081234567890", "-m", "halo", "--template"])
+        self.assertEqual(code, 1)
+        self.assertIn("--template", err)
+
+    def test_termux_export_writes_csv(self):
+        target = str(Path(self.tmpdir.name) / "kontak.csv")
+        fake = SimpleNamespace(
+            returncode=0,
+            stdout='[{"name": "Ana", "number": "081234567890"}]',
+            stderr="",
+        )
+        with mock.patch("broadcast.termux.subprocess.run", return_value=fake):
+            code, out, _ = self.run_main(["--export-termux-contacts", target], token=None)
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            Path(target).read_text(encoding="utf-8").splitlines(),
+            ["nomor,nama", "6281234567890,Ana"],
+        )
+
+    def test_termux_export_cannot_combine_with_send(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        code, _, err = self.run_main(
+            ["--export-termux-contacts", "--contacts", contacts]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("runs alone", err)
 
     def test_all_failures_exit_2(self):
         FakeClient.script = [fail(), fail()]
