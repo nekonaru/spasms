@@ -1,0 +1,76 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from broadcast.contacts import load_contacts, normalize_number
+
+
+class NormalizeNumberTest(unittest.TestCase):
+    def test_valid_forms(self):
+        cases = {
+            "081234567890": "6281234567890",
+            "81234567890": "6281234567890",
+            "+6281234567890": "6281234567890",
+            "6281234567890": "6281234567890",
+            " 0812-3456-7890 ": "6281234567890",
+            "+62 812 3456 7890": "6281234567890",
+            "0812.3456.7890": "6281234567890",
+        }
+        for raw, expected in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(normalize_number(raw), expected)
+
+    def test_invalid_forms(self):
+        cases = ["", "abc", "12345", "+442071234567", "62812", "0215551234", "08123"]
+        for raw in cases:
+            with self.subTest(raw=raw):
+                with self.assertRaises(ValueError):
+                    normalize_number(raw)
+
+
+class LoadContactsTest(unittest.TestCase):
+    def write_file(self, content: bytes) -> Path:
+        tmp = tempfile.NamedTemporaryFile(
+            mode="wb", suffix=".txt", delete=False, encoding=None
+        )
+        tmp.write(content)
+        tmp.close()
+        self.addCleanup(Path(tmp.name).unlink, missing_ok=True)
+        return Path(tmp.name)
+
+    def test_csv_with_header_and_extra_columns(self):
+        path = self.write_file(b"nomor,nama\r\n081234567890,Ana\r\n085712345678,Budi\r\n")
+        result = load_contacts(path)
+        self.assertEqual(result.numbers, ["6281234567890", "6285712345678"])
+        self.assertEqual(result.invalid, [])
+
+    def test_csv_with_bom(self):
+        path = self.write_file(b"\xef\xbb\xbfnomor,nama\n081234567890,Ana\n")
+        result = load_contacts(path)
+        self.assertEqual(result.numbers, ["6281234567890"])
+        self.assertEqual(result.invalid, [])
+
+    def test_txt_with_comments_and_blank_lines(self):
+        path = self.write_file(b"# daftar\n\n081234567890\n# catatan\n085712345678\n")
+        result = load_contacts(path)
+        self.assertEqual(result.numbers, ["6281234567890", "6285712345678"])
+
+    def test_duplicates_after_normalization(self):
+        path = self.write_file("081234567890\n+6281234567890\n81234567890\n".encode())
+        result = load_contacts(path)
+        self.assertEqual(result.numbers, ["6281234567890"])
+        self.assertEqual(result.duplicate_count, 2)
+
+    def test_invalid_rows_report_line_numbers(self):
+        path = self.write_file(b"nomor\n081234567890\nbukan-nomor\n123\n")
+        result = load_contacts(path)
+        self.assertEqual(result.numbers, ["6281234567890"])
+        self.assertEqual([row.line for row in result.invalid], [3, 4])
+
+    def test_missing_file_raises(self):
+        with self.assertRaises(OSError):
+            load_contacts("definitely-not-there-contacts.csv")
+
+
+if __name__ == "__main__":
+    unittest.main()
