@@ -210,5 +210,38 @@ def load_blocklist(path: str | Path, allow_intl: bool = False) -> ContactLoad:
     return load_contacts(path, allow_intl)
 
 
+def load_contacts_files(paths: list[str], allow_intl: bool = False) -> ContactLoad:
+    """Load and merge several contact (or blocklist) files in order.
+
+    Numbers are deduplicated across files and names keep the first
+    occurrence. Invalid rows carry their source file.
+    """
+    numbers: list[str] = []
+    names: dict[str, str] = {}
+    invalid: list[InvalidRow] = []
+    seen: set[str] = set()
+    duplicate_count = 0
+    for path in paths:
+        loaded = load_contacts(path, allow_intl)
+        duplicate_count += loaded.duplicate_count
+        for row in loaded.invalid:
+            invalid.append(
+                InvalidRow(line=row.line, raw=row.raw, reason=row.reason, source=str(path))
+            )
+        for number in loaded.numbers:
+            if number in seen:
+                duplicate_count += 1
+                continue
+            seen.add(number)
+            numbers.append(number)
+            if number in loaded.names:
+                names[number] = loaded.names[number]
+    if len(numbers) > MAX_NUMBERS:
+        raise ValueError(f"too many valid numbers (max {MAX_NUMBERS})")
+    return ContactLoad(
+        numbers=numbers, invalid=invalid, duplicate_count=duplicate_count, names=names
+    )
+
+
 def file_size(path: str | Path) -> int:
     return os.path.getsize(path)

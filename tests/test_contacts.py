@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from broadcast.contacts import load_contacts, normalize_number
+from broadcast.contacts import load_contacts, load_contacts_files, normalize_number
 
 
 class NormalizeNumberTest(unittest.TestCase):
@@ -118,6 +118,24 @@ class LoadContactsTest(unittest.TestCase):
         path = self.write_file(("0" * 4100 + "\n").encode())
         with self.assertRaises(ValueError):
             load_contacts(path)
+
+    def test_merge_multiple_files_dedupes_across(self):
+        first = self.write_file(b"nomor,nama\n081234567890,Ana\n")
+        second = self.write_file(b"nomor,nama\n081234567890\n085712345678,Budi\n")
+        result = load_contacts_files([str(first), str(second)])
+        self.assertEqual(result.numbers, ["6281234567890", "6285712345678"])
+        self.assertEqual(
+            result.names, {"6281234567890": "Ana", "6285712345678": "Budi"}
+        )
+        self.assertEqual(result.duplicate_count, 1)
+
+    def test_merge_reports_source_file_for_invalid_rows(self):
+        good = self.write_file(b"081234567890\n")
+        bad = self.write_file(b"081234567890\nsalah\n")
+        result = load_contacts_files([str(good), str(bad)])
+        self.assertEqual(len(result.invalid), 1)
+        self.assertEqual(result.invalid[0].source, str(bad))
+        self.assertEqual(result.invalid[0].line, 2)
 
     def test_missing_file_raises(self):
         with self.assertRaises(OSError):

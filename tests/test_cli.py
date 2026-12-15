@@ -295,6 +295,21 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(FakeClient.instances[0].calls[0][0], "447911123456")
 
+    def test_multiple_contact_and_blocklist_files(self):
+        first = self.write("a.txt", "081234567890\n")
+        second = self.write("b.txt", "085712345678\n087812345678\n")
+        blocked = self.write("block.txt", "087812345678\n")
+        FakeClient.script = [ok(), ok()]
+        code, _, _ = self.run_main(
+            ["--contacts", first, "--contacts", second, "--blocklist", blocked,
+             "--have-consent", "-m", "halo", "-d", "0"]
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            [call[0] for call in FakeClient.instances[0].calls],
+            ["6281234567890", "6285712345678"],
+        )
+
     def test_all_failures_exit_2(self):
         FakeClient.script = [fail(), fail()]
         code, _, _ = self.run_main(["-n", "081234567890", "-c", "2", "-d", "0"])

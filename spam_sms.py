@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Callable, NoReturn
 
 from broadcast import __version__
-from broadcast.contacts import load_blocklist, load_contacts, normalize_number
+from broadcast.contacts import load_contacts_files, normalize_number
 from broadcast.fonnte import FonnteClient
 from broadcast.models import ContactLoad, InvalidRow
 from broadcast.report import CsvResultLog, load_completed_numbers
@@ -58,7 +58,8 @@ def _error(message: str) -> int:
 
 def _print_invalid(label: str, invalid: list[InvalidRow]) -> None:
     for row in invalid:
-        print(f"  line {row.line}: {row.raw!r} ({row.reason})", file=sys.stderr)
+        where = f"{row.source} line {row.line}" if row.source else f"line {row.line}"
+        print(f"  {where}: {row.raw!r} ({row.reason})", file=sys.stderr)
 
 
 class _Parser(argparse.ArgumentParser):
@@ -168,11 +169,10 @@ def _run_contacts_mode(args: argparse.Namespace) -> int:
         return _error("--count belongs to single-number mode and cannot be combined with --contacts")
     if args.message is None and not args.dry_run:
         return _error("--message is required in contact-list mode")
-    if args.log and Path(args.log).resolve() in {
-        Path(args.contacts).resolve(),
-        *( [Path(args.blocklist).resolve()] if args.blocklist else [] ),
-    }:
-        return _error("--log must not point at the contacts or blocklist file")
+    if args.log:
+        input_paths = {Path(path).resolve() for path in args.contacts + (args.blocklist or [])}
+        if Path(args.log).resolve() in input_paths:
+            return _error("--log must not point at a contacts or blocklist file")
     if args.resume and not Path(args.log).exists():
         return _error(f"--resume was given but log file does not exist: {args.log}")
     if not args.dry_run and not args.have_consent:
@@ -182,9 +182,9 @@ def _run_contacts_mode(args: argparse.Namespace) -> int:
         )
 
     try:
-        contacts: ContactLoad = load_contacts(args.contacts, args.intl)
+        contacts: ContactLoad = load_contacts_files(args.contacts, args.intl)
     except (OSError, ValueError) as exc:
-        return _error(f"cannot read contacts file {args.contacts!r}: {exc}")
+        return _error(f"cannot read contacts file(s) {args.contacts!r}: {exc}")
     if contacts.invalid:
         print(f"ERROR: contacts file has {len(contacts.invalid)} invalid rows:", file=sys.stderr)
         _print_invalid("contacts", contacts.invalid)
@@ -194,9 +194,9 @@ def _run_contacts_mode(args: argparse.Namespace) -> int:
     numbers = list(contacts.numbers)
     if args.blocklist:
         try:
-            blocklist = load_blocklist(args.blocklist, args.intl)
+            blocklist = load_contacts_files(args.blocklist, args.intl)
         except (OSError, ValueError) as exc:
-            return _error(f"cannot read blocklist file {args.blocklist!r}: {exc}")
+            return _error(f"cannot read blocklist file(s) {args.blocklist!r}: {exc}")
         if blocklist.invalid:
             print(
                 f"ERROR: blocklist file has {len(blocklist.invalid)} invalid rows:",
@@ -296,9 +296,9 @@ def _run_single_mode(args: argparse.Namespace) -> int:
 
     if args.blocklist:
         try:
-            blocklist = load_blocklist(args.blocklist, args.intl)
+            blocklist = load_contacts_files(args.blocklist, args.intl)
         except (OSError, ValueError) as exc:
-            return _error(f"cannot read blocklist file {args.blocklist!r}: {exc}")
+            return _error(f"cannot read blocklist file(s) {args.blocklist!r}: {exc}")
         if blocklist.invalid:
             print(
                 f"ERROR: blocklist file has {len(blocklist.invalid)} invalid rows:",
@@ -333,10 +333,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Send repetitions in single-number mode (default: 10)")
     parser.add_argument("-d", "--delay", type=float, default=2.0,
                         help="Seconds between sends (default: 2)")
-    parser.add_argument("--contacts", dest="contacts", metavar="FILE",
-                        help="CSV or TXT contact list, one recipient per row")
-    parser.add_argument("--blocklist", dest="blocklist", metavar="FILE",
-                        help="CSV or TXT opt-out list to skip")
+    parser.add_argument("--contacts", dest="contacts", metavar="FILE", action="append",
+                        help="CSV or TXT contact list, one recipient per row (repeatable)")
+    parser.add_argument("--blocklist", dest="blocklist", metavar="FILE", action="append",
+                        help="CSV or TXT opt-out list to skip (repeatable)")
     parser.add_argument("--have-consent", action="store_true",
                         help="Confirm every contact agreed to receive messages (required to send)")
     parser.add_argument("--dry-run", action="store_true",
