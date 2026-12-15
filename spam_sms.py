@@ -24,6 +24,7 @@ import argparse
 import os
 import sys
 from pathlib import Path
+from typing import NoReturn
 
 from broadcast import __version__
 from broadcast.contacts import load_blocklist, load_contacts, normalize_number
@@ -56,6 +57,14 @@ def _error(message: str) -> int:
 def _print_invalid(label: str, invalid: list[InvalidRow]) -> None:
     for row in invalid:
         print(f"  line {row.line}: {row.raw!r} ({row.reason})", file=sys.stderr)
+
+
+class _Parser(argparse.ArgumentParser):
+    """ArgumentParser whose usage errors exit 1, not 2 (2 means partial send)."""
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        self.exit(EXIT_ERROR, f"{self.prog}: error: {message}\n")
 
 
 def _validate_ranges(args: argparse.Namespace) -> str:
@@ -107,11 +116,12 @@ def _execute(numbers: list[str], message: str, args: argparse.Namespace) -> int:
     log: CsvResultLog | None = None
     if args.log:
         log_path = Path(args.log)
-        if args.resume and not log_path.exists():
-            return _error(f"--resume was given but log file does not exist: {log_path}")
         if log_path.exists() and not args.resume and log_path.stat().st_size > 0:
             print(f"Warning: overwriting existing log file {log_path}", file=sys.stderr)
-        log = CsvResultLog(log_path, append=args.resume)
+        try:
+            log = CsvResultLog(log_path, append=args.resume)
+        except OSError as exc:
+            return _error(f"cannot open log file {log_path}: {exc}")
 
     def report(result, index, total):
         if log is not None:
@@ -148,8 +158,15 @@ def _execute(numbers: list[str], message: str, args: argparse.Namespace) -> int:
 def _run_contacts_mode(args: argparse.Namespace) -> int:
     if args.count is not None:
         return _error("--count belongs to single-number mode and cannot be combined with --contacts")
-    if args.message is None:
+    if args.message is None and not args.dry_run:
         return _error("--message is required in contact-list mode")
+    if args.log and Path(args.log).resolve() in {
+        Path(args.contacts).resolve(),
+        *( [Path(args.blocklist).resolve()] if args.blocklist else [] ),
+    }:
+        return _error("--log must not point at the contacts or blocklist file")
+    if args.resume and not Path(args.log).exists():
+        return _error(f"--resume was given but log file does not exist: {args.log}")
     if not args.dry_run and not args.have_consent:
         return _error(
             "contact-list mode requires --have-consent: only send to numbers "
@@ -185,7 +202,10 @@ def _run_contacts_mode(args: argparse.Namespace) -> int:
 
     resumed_count = 0
     if args.resume:
-        completed = load_completed_numbers(args.log)
+        try:
+            completed = load_completed_numbers(args.log)
+        except (OSError, UnicodeDecodeError) as exc:
+            return _error(f"cannot read log file {args.log}: {exc}")
         kept = [number for number in numbers if number not in completed]
         resumed_count = len(numbers) - len(kept)
         numbers = kept
@@ -202,13 +222,26 @@ def _run_contacts_mode(args: argparse.Namespace) -> int:
         notes.append(f"Already completed in log, skipped: {resumed_count}")
 
     if args.dry_run:
-        return _print_dry_run(numbers, notes) if numbers else _error("no recipients to send to")
+        if not numbers:
+            for note in notes:
+                print(note)
+            return _error("no recipients to send to")
+        return _print_dry_run(numbers, notes)
     if not numbers:
+        if resumed_count and not blocked_count and contacts.duplicate_count == 0:
+            for note in notes:
+                print(note)
+            print("Nothing to do: every recipient is already completed in the log.")
+            return EXIT_OK
         return _error("no recipients left after filtering (check duplicates, blocklist, and log)")
+    for note in notes:
+        print(note)
     return _execute(numbers, args.message, args)
 
 
 def _run_single_mode(args: argparse.Namespace) -> int:
+    if args.resume:
+        return _error("--resume belongs to contact-list mode (--contacts)")
     try:
         number = normalize_number(args.number or "")
     except ValueError as exc:
@@ -238,7 +271,7 @@ def _run_single_mode(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog="spam_sms.py",
         description=(
             "Send WhatsApp messages through Fonnte to one number or to a "

@@ -180,6 +180,62 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("--delay", err)
 
+    def test_argparse_error_exits_1_not_2(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as caught:
+                spam_sms.main(["--limit", "abc"])
+        self.assertEqual(caught.exception.code, 1)
+
+    def test_resume_with_nothing_left_exits_0(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        log = self.write("hasil.csv", "number,status,detail,attempts\n6281234567890,OK,accepted,1\n")
+        code, out, _ = self.run_main(
+            ["--contacts", contacts, "--have-consent", "-m", "halo",
+             "-d", "0", "--log", log, "--resume"]
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("already completed", out)
+        self.assertEqual(FakeClient.instances, [])
+
+    def test_resume_missing_log_rejected_before_dry_run(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        code, _, err = self.run_main(
+            ["--contacts", contacts, "--dry-run", "--resume", "--log", "nope.csv"]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("does not exist", err)
+
+    def test_contacts_dry_run_without_message(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        code, out, _ = self.run_main(["--contacts", contacts, "--dry-run"], token=None)
+        self.assertEqual(code, 0)
+        self.assertIn("Recipients: 1", out)
+
+    def test_resume_in_single_mode_rejected(self):
+        code, _, err = self.run_main(
+            ["-n", "081234567890", "-c", "1", "--log", "x.csv", "--resume"]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("--resume", err)
+
+    def test_log_same_as_contacts_rejected(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        code, _, err = self.run_main(
+            ["--contacts", contacts, "--have-consent", "-m", "halo", "--log", contacts]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("--log", err)
+        self.assertEqual(Path(contacts).read_text(encoding="utf-8"), "081234567890\n")
+
+    def test_unreadable_log_directory_is_clean_error(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        code, _, err = self.run_main(
+            ["--contacts", contacts, "--have-consent", "-m", "halo",
+             "--log", self.tmpdir.name]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("cannot open log file", err)
+
     def test_all_failures_exit_2(self):
         FakeClient.script = [fail(), fail()]
         code, _, _ = self.run_main(["-n", "081234567890", "-c", "2", "-d", "0"])
