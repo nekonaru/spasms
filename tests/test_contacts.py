@@ -114,6 +114,25 @@ class LoadContactsTest(unittest.TestCase):
         self.assertEqual(result.numbers, ["6281234567890"])
         self.assertEqual([row.line for row in result.invalid], [4])
 
+    def test_length_boundaries(self):
+        self.assertEqual(normalize_number("62812345678"), "62812345678")
+        self.assertEqual(normalize_number("62812345678901"), "62812345678901")
+        for bad in ["6281234567", "628123456789012"]:
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    normalize_number(bad)
+
+    def test_too_many_lines_rejected(self):
+        path = self.write_file(b"# komentar\n" * 20_001)
+        with self.assertRaises(ValueError):
+            load_contacts(path)
+
+    def test_too_many_numbers_rejected(self):
+        rows = "".join(f"08120000{index:04d}\n" for index in range(1, 10_002))
+        path = self.write_file(rows.encode())
+        with self.assertRaises(ValueError):
+            load_contacts(path)
+
     def test_overlong_line_rejected(self):
         path = self.write_file(("0" * 4100 + "\n").encode())
         with self.assertRaises(ValueError):
