@@ -49,6 +49,25 @@ DEFAULT_MESSAGE = "Hello, this is an automatic message."
 MAX_MESSAGE_CHARS = 10_000
 MAX_VARIANTS = 100
 _sleep = time.sleep
+
+# Keys allowed in --config files. Consent, dry-run, resume, and the
+# standalone actions are deliberately excluded: they are per-run decisions.
+CONFIG_KEYS = {
+    "contacts", "blocklist", "message", "message_file", "template", "intl",
+    "delay", "jitter", "rate_limit", "window", "max_attempts", "retry_delay",
+    "timeout", "log", "limit", "variant_mode",
+}
+CONFIG_DEFAULTS = {
+    "delay": 2.0,
+    "jitter": 0.0,
+    "rate_limit": 0,
+    "max_attempts": 1,
+    "retry_delay": 5.0,
+    "timeout": 15.0,
+    "variant_mode": "round",
+    "template": False,
+    "intl": False,
+}
 EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_PARTIAL = 2
@@ -109,6 +128,62 @@ def _validate_ranges(args: argparse.Namespace) -> str:
         except ValueError as exc:
             return f"--window: {exc}"
     return ""
+
+
+def _load_config(path: str) -> tuple[dict, str]:
+    try:
+        text = Path(path).read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError) as exc:
+        return {}, f"cannot read config {path!r}: {exc}"
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        return {}, f"config {path!r} is not valid JSON: {exc}"
+    if not isinstance(data, dict):
+        return {}, f"config {path!r} must be a JSON object"
+    unknown = sorted(set(data) - CONFIG_KEYS)
+    if unknown:
+        return {}, f"unknown config keys in {path!r}: {', '.join(unknown)}"
+    return data, ""
+
+
+def _apply_config(args: argparse.Namespace, data: dict) -> str:
+    """Fill unset options from the config file. CLI flags always win."""
+    for key, value in data.items():
+        if getattr(args, key) is not None:
+            continue
+        if key in ("contacts", "blocklist", "message"):
+            if isinstance(value, str):
+                value = [value]
+            if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+                return f"config key {key!r} must be a string or a list of strings"
+        elif key in ("template", "intl"):
+            if not isinstance(value, bool):
+                return f"config key {key!r} must be true or false"
+        elif key in ("delay", "jitter", "retry_delay", "timeout"):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                return f"config key {key!r} must be a number"
+            value = float(value)
+        elif key in ("rate_limit", "max_attempts", "limit"):
+            if isinstance(value, bool) or not isinstance(value, int):
+                return f"config key {key!r} must be an integer"
+        elif key == "variant_mode":
+            if value not in ("round", "random"):
+                return "config key 'variant_mode' must be 'round' or 'random'"
+        elif key == "window":
+            if not isinstance(value, str):
+                return "config key 'window' must be a string like '09:00-17:00'"
+        else:  # log, message_file
+            if not isinstance(value, str):
+                return f"config key {key!r} must be a string"
+        setattr(args, key, value)
+    return ""
+
+
+def _with_defaults(args: argparse.Namespace) -> None:
+    for key, default in CONFIG_DEFAULTS.items():
+        if getattr(args, key) is None:
+            setattr(args, key, default)
 
 
 def _load_variants(args: argparse.Namespace) -> tuple[list[str], str]:
@@ -452,11 +527,11 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Message text, repeatable for variants. Required in contact-list mode")
     parser.add_argument("--message-file", dest="message_file", metavar="FILE",
                         help="Read message variants from a file, one per line (# comments skipped)")
-    parser.add_argument("--variant-mode", choices=("round", "random"), default="round",
+    parser.add_argument("--variant-mode", choices=("round", "random"), default=None,
                         help="How to pick among message variants (default: round)")
     parser.add_argument("-c", "--count", type=int, default=None,
                         help="Send repetitions in single-number mode (default: 10)")
-    parser.add_argument("-d", "--delay", type=float, default=2.0,
+    parser.add_argument("-d", "--delay", type=float, default=None,
                         help="Seconds between sends (default: 2)")
     parser.add_argument("--contacts", dest="contacts", metavar="FILE", action="append",
                         help="CSV or TXT contact list, one recipient per row (repeatable)")
@@ -468,32 +543,34 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Preview recipients without sending and without a token")
     parser.add_argument("--limit", type=int, default=None,
                         help="Only send to the first N recipients")
-    parser.add_argument("--jitter", type=float, default=0.0,
+    parser.add_argument("--jitter", type=float, default=None,
                         help="Add up to this many random extra seconds between sends (default: 0)")
-    parser.add_argument("--max-attempts", type=int, default=1,
+    parser.add_argument("--max-attempts", type=int, default=None,
                         help="Attempts per recipient for retryable failures (default: 1)")
-    parser.add_argument("--retry-delay", type=float, default=5.0,
+    parser.add_argument("--retry-delay", type=float, default=None,
                         help="Base seconds between retry attempts (default: 5)")
-    parser.add_argument("--timeout", type=float, default=15.0,
+    parser.add_argument("--timeout", type=float, default=None,
                         help="Network timeout per request in seconds (default: 15)")
     parser.add_argument("--log", dest="log", metavar="FILE",
                         help="Write one CSV result row per finished recipient")
     parser.add_argument("--resume", action="store_true",
                         help="Skip recipients already marked OK in the --log file")
-    parser.add_argument("--template", action="store_true",
+    parser.add_argument("--template", action="store_true", default=None,
                         help="Replace {nama} and {nomor} per recipient in contact-list mode")
-    parser.add_argument("--intl", action="store_true",
+    parser.add_argument("--intl", action="store_true", default=None,
                         help="Also accept international numbers written with a country code")
     parser.add_argument("--report", metavar="FILE",
                         help="Write a masked JSON campaign summary to FILE")
     parser.add_argument("--status", metavar="FILE",
                         help="Summarize a result log file and exit")
-    parser.add_argument("--rate-limit", type=int, default=0, metavar="N",
+    parser.add_argument("--rate-limit", type=int, default=None, metavar="N",
                         help="Send at most N messages per minute, 0 is off (default: 0)")
     parser.add_argument("--window", metavar="HH:MM-HH:MM",
                         help="Only send inside this daily window, wait outside it")
     parser.add_argument("--export-termux-contacts", nargs="?", const="-", metavar="FILE",
                         help="Export Android contacts from Termux as CSV to FILE (or stdout) and exit")
+    parser.add_argument("--config", metavar="FILE",
+                        help="JSON file with default options (CLI flags win, consent is never a config key)")
     parser.add_argument("--version", action="version", version=f"spasms {__version__}")
     return parser
 
@@ -501,6 +578,14 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.config:
+        data, config_error = _load_config(args.config)
+        if config_error:
+            return _error(config_error)
+        apply_error = _apply_config(args, data)
+        if apply_error:
+            return _error(apply_error)
+    _with_defaults(args)
 
     range_error = _validate_ranges(args)
     if range_error:

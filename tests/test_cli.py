@@ -496,6 +496,48 @@ class CliTest(unittest.TestCase):
         self.assertEqual((code1, code2), (1, 1))
         self.assertIn("no result rows", err2)
 
+    def test_config_supplies_defaults(self):
+        contacts = self.write("c.txt", "081234567890\n085712345678\n")
+        config = self.write(
+            "spasms.json",
+            json.dumps({"contacts": contacts, "delay": 5, "message": ["Halo"]}),
+        )
+        with mock.patch("broadcast.sender.time.sleep") as sleeper:
+            FakeClient.script = [ok(), ok()]
+            code, _, _ = self.run_main(["--config", config, "--have-consent"])
+        self.assertEqual(code, 0)
+        sleeper.assert_called_once_with(5.0)
+        self.assertEqual(len(FakeClient.instances[0].calls), 2)
+
+    def test_cli_flags_override_config(self):
+        contacts = self.write("c.txt", "081234567890\n085712345678\n")
+        config = self.write("spasms.json", json.dumps({"delay": 99}))
+        with mock.patch("broadcast.sender.time.sleep") as sleeper:
+            FakeClient.script = [ok(), ok()]
+            code, _, _ = self.run_main(
+                ["--config", config, "--contacts", contacts, "--have-consent",
+                 "-m", "Halo", "-d", "0"]
+            )
+        self.assertEqual(code, 0)
+        sleeper.assert_not_called()
+
+    def test_config_rejects_unknown_keys_and_consent(self):
+        for payload in [{"have_consent": True}, {"delay": 1, "resume": True}]:
+            with self.subTest(payload=payload):
+                config = self.write("bad.json", json.dumps(payload))
+                code, _, err = self.run_main(["--config", config, "-n", "081234567890"])
+                self.assertEqual(code, 1)
+                self.assertIn("unknown config keys", err)
+
+    def test_config_rejects_bad_json_and_types(self):
+        bad_json = self.write("broken.json", "{not json")
+        bad_type = self.write("typed.json", json.dumps({"rate_limit": "many"}))
+        code1, _, err1 = self.run_main(["--config", bad_json, "-n", "081234567890"])
+        code2, _, err2 = self.run_main(["--config", bad_type, "-n", "081234567890"])
+        self.assertEqual((code1, code2), (1, 1))
+        self.assertIn("not valid JSON", err1)
+        self.assertIn("must be an integer", err2)
+
     def test_all_failures_exit_2(self):
         FakeClient.script = [fail(), fail()]
         code, _, _ = self.run_main(["-n", "081234567890", "-c", "2", "-d", "0"])
