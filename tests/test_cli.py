@@ -109,7 +109,8 @@ class CliTest(unittest.TestCase):
         )
         self.assertEqual(code, 2)
         self.assertNotIn("6281234567890", out)
-        rows = list(csv.DictReader(Path(log).open(encoding="utf-8")))
+        with Path(log).open(encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
         self.assertEqual([r["status"] for r in rows], ["OK", "GAGAL"])
         self.assertEqual(rows[0]["number"], "6281234567890")
 
@@ -192,7 +193,8 @@ class CliTest(unittest.TestCase):
             ["--contacts", contacts, "--have-consent", "-m", "halo", "-d", "0", "--log", log]
         )
         self.assertEqual(code, 130)
-        rows = list(csv.DictReader(Path(log).open(encoding="utf-8")))
+        with Path(log).open(encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
         self.assertEqual(len(rows), 1)
 
 
