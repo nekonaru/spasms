@@ -359,6 +359,34 @@ class CliTest(unittest.TestCase):
             ["Halo Ana 1", "Halo Budi 2"],
         )
 
+    def test_invalid_window_and_rate_limit_rejected(self):
+        code1, _, err1 = self.run_main(["-n", "081234567890", "--window", "9-17"])
+        code2, _, err2 = self.run_main(["-n", "081234567890", "--rate-limit", "9999"])
+        self.assertEqual((code1, code2), (1, 1))
+        self.assertIn("--window", err1)
+        self.assertIn("--rate-limit", err2)
+
+    def test_window_outside_sleeps_until_open(self):
+        sleeps = []
+        with mock.patch.object(spam_sms, "seconds_until_window", return_value=120.0), \
+             mock.patch.object(spam_sms, "_sleep", sleeps.append):
+            FakeClient.script = [ok()]
+            code, _, err = self.run_main(
+                ["-n", "081234567890", "-c", "1", "-d", "0", "--window", "09:00-17:00"]
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(sleeps, [120.0])
+        self.assertIn("Outside the send window", err)
+
+    def test_rate_limit_stretches_gap_between_sends(self):
+        with mock.patch("broadcast.sender.time.sleep") as sleeper:
+            FakeClient.script = [ok(), ok()]
+            code, _, _ = self.run_main(
+                ["-n", "081234567890", "-c", "2", "-d", "0", "--rate-limit", "30"]
+            )
+        self.assertEqual(code, 0)
+        sleeper.assert_called_once_with(2.0)
+
     def test_all_failures_exit_2(self):
         FakeClient.script = [fail(), fail()]
         code, _, _ = self.run_main(["-n", "081234567890", "-c", "2", "-d", "0"])

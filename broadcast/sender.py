@@ -18,6 +18,7 @@ from .models import CampaignResult, SendResult
 ResultCallback = Callable[[SendResult, int, int], None]
 SleepFn = Callable[[float], None]
 MessageFor = Callable[[str], str]
+BeforeSend = Callable[[int], None]
 
 
 def mask_number(number: str) -> str:
@@ -56,32 +57,42 @@ def run_campaign(
     jitter: float = 0.0,
     max_attempts: int = 1,
     retry_delay: float = 5.0,
-    sleep: SleepFn = time.sleep,
+    sleep: SleepFn | None = None,
     rng: random.Random | None = None,
     on_result: ResultCallback | None = None,
     message_for: MessageFor | None = None,
+    rate_limit: int = 0,
+    before_send: BeforeSend | None = None,
 ) -> CampaignResult:
     """Send ``message`` (or ``message_for(number)``) to every number in order.
 
-    KeyboardInterrupt stops the campaign cleanly: results collected so far
-    are returned with ``interrupted=True`` instead of losing the run.
+    ``rate_limit`` caps sends per minute by stretching the gap between
+    recipients. ``before_send(index)`` runs before each send, for example to
+    wait for a send window to open. KeyboardInterrupt stops the campaign
+    cleanly: results collected so far are returned with ``interrupted=True``
+    instead of losing the run.
     """
+    sleep_fn = sleep if sleep is not None else time.sleep
     results: list[SendResult] = []
     total = len(numbers)
     rand = rng or random.Random()
+    min_gap = 60.0 / rate_limit if rate_limit > 0 else 0.0
     try:
         for index, number in enumerate(numbers, start=1):
+            if before_send is not None:
+                before_send(index)
             text = message_for(number) if message_for is not None else message
             result = _send_with_retries(
-                client, number, text, max_attempts, retry_delay, sleep
+                client, number, text, max_attempts, retry_delay, sleep_fn
             )
             results.append(result)
             if on_result is not None:
                 on_result(result, index, total)
             if index < total:
                 wait = delay + (rand.uniform(0, jitter) if jitter > 0 else 0.0)
+                wait = max(wait, min_gap)
                 if wait > 0:
-                    sleep(wait)
+                    sleep_fn(wait)
     except KeyboardInterrupt:
         return CampaignResult(results=results, interrupted=True)
     return CampaignResult(results=results)

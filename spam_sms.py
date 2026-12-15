@@ -24,6 +24,8 @@ import argparse
 import os
 import random
 import sys
+import time
+from datetime import datetime
 from pathlib import Path
 from typing import Callable, NoReturn
 
@@ -32,6 +34,7 @@ from broadcast.contacts import load_contacts_files, normalize_number
 from broadcast.fonnte import FonnteClient
 from broadcast.models import ContactLoad, InvalidRow
 from broadcast.report import CsvResultLog, load_completed_numbers
+from broadcast.scheduler import parse_window, seconds_until_window
 from broadcast.sender import mask_number, run_campaign
 from broadcast.templating import render_message
 from broadcast.termux import TermuxError, fetch_termux_contacts
@@ -39,6 +42,7 @@ from broadcast.termux import TermuxError, fetch_termux_contacts
 DEFAULT_MESSAGE = "Hello, this is an automatic message."
 MAX_MESSAGE_CHARS = 10_000
 MAX_VARIANTS = 100
+_sleep = time.sleep
 EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_PARTIAL = 2
@@ -91,6 +95,13 @@ def _validate_ranges(args: argparse.Namespace) -> str:
             return "--message must not be empty"
         if len(message) > MAX_MESSAGE_CHARS:
             return f"--message must be at most {MAX_MESSAGE_CHARS} characters"
+    if not (0 <= args.rate_limit <= 600):
+        return f"--rate-limit must be between 0 (off) and 600 (got {args.rate_limit})"
+    if args.window:
+        try:
+            parse_window(args.window)
+        except ValueError as exc:
+            return f"--window: {exc}"
     return ""
 
 
@@ -150,6 +161,19 @@ def _print_dry_run(numbers: list[str], notes: list[str], repeats: int = 1) -> in
     return EXIT_OK if numbers else EXIT_ERROR
 
 
+def _make_window_waiter(window: tuple) -> Callable[[int], None]:
+    def wait(index: int) -> None:
+        seconds = seconds_until_window(datetime.now(), window)
+        if seconds > 0:
+            print(
+                f"Outside the send window, waiting {int(seconds)} s until it opens...",
+                file=sys.stderr,
+            )
+            _sleep(seconds)
+
+    return wait
+
+
 def _execute(
     numbers: list[str],
     message: str,
@@ -179,6 +203,7 @@ def _execute(
             log.write(result)
         print(f"[{index}/{total}] {result.status} {mask_number(result.number)} -> {result.detail}")
 
+    before_send = _make_window_waiter(parse_window(args.window)) if args.window else None
     try:
         campaign = run_campaign(
             numbers,
@@ -190,6 +215,8 @@ def _execute(
             retry_delay=args.retry_delay,
             on_result=report,
             message_for=message_for,
+            rate_limit=args.rate_limit,
+            before_send=before_send,
         )
     finally:
         if log is not None:
@@ -421,6 +448,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Replace {nama} and {nomor} per recipient in contact-list mode")
     parser.add_argument("--intl", action="store_true",
                         help="Also accept international numbers written with a country code")
+    parser.add_argument("--rate-limit", type=int, default=0, metavar="N",
+                        help="Send at most N messages per minute, 0 is off (default: 0)")
+    parser.add_argument("--window", metavar="HH:MM-HH:MM",
+                        help="Only send inside this daily window, wait outside it")
     parser.add_argument("--export-termux-contacts", nargs="?", const="-", metavar="FILE",
                         help="Export Android contacts from Termux as CSV to FILE (or stdout) and exit")
     parser.add_argument("--version", action="version", version=f"spasms {__version__}")
