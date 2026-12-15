@@ -1,0 +1,9 @@
+{
+  "contacts": ["contacts.csv"],
+  "blocklist": ["blocklist.txt"],
+  "template": true,
+  "delay": 3,
+  "rate_limit": 20,
+  "window": "09:00-17:00",
+  "log": "hasil.csv"
+}

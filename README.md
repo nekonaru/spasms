@@ -323,7 +323,8 @@ spasms/
 │   └── dependabot.yml                # weekly pip and actions update alerts
 ├── examples/
 │   ├── contacts.example.csv          # dummy contact file for format reference
-│   └── blocklist.example.txt         # dummy opt-out file for format reference
+│   ├── blocklist.example.txt         # dummy opt-out file for format reference
+│   └── config.example.json           # dummy config file for format reference
 ├── pyproject.toml
 ├── requirements.txt
 ├── LICENSE
