@@ -409,7 +409,7 @@ def _run_contacts_mode(args: argparse.Namespace) -> int:
             return render_message(base_picker(number), number, names.get(number, ""))
 
         notes.append("Template enabled: {nama} and {nomor} are replaced per recipient.")
-        if args.dry_run and numbers:
+        if args.dry_run and numbers and variants:
             preview = render_message(template, mask_number(numbers[0]), names.get(numbers[0], ""))
             notes.append(f"Example message (number masked): {preview}")
 
