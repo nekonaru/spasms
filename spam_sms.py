@@ -21,6 +21,7 @@ Examples:
 """
 
 import argparse
+import json
 import os
 import random
 import sys
@@ -33,7 +34,12 @@ from broadcast import __version__
 from broadcast.contacts import load_contacts_files, normalize_number
 from broadcast.fonnte import FonnteClient
 from broadcast.models import ContactLoad, InvalidRow
-from broadcast.report import CsvResultLog, load_completed_numbers
+from broadcast.report import (
+    CsvResultLog,
+    build_report,
+    load_completed_numbers,
+    summarize_log,
+)
 from broadcast.scheduler import parse_window, seconds_until_window
 from broadcast.sender import mask_number, run_campaign
 from broadcast.templating import render_message
@@ -187,6 +193,7 @@ def _execute(
             "(token from the Fonnte dashboard)"
         )
     client = FonnteClient(token, timeout=args.timeout)
+    started_at = datetime.now()
 
     log: CsvResultLog | None = None
     if args.log:
@@ -226,6 +233,15 @@ def _execute(
         f"\nDone: {campaign.success_count} succeeded, "
         f"{campaign.failure_count} failed, {len(campaign.results)} attempted."
     )
+    if args.report:
+        summary = build_report(campaign, started_at, datetime.now())
+        try:
+            Path(args.report).write_text(
+                json.dumps(summary, indent=2) + "\n", encoding="utf-8"
+            )
+            print(f"Report written to {args.report}")
+        except OSError as exc:
+            print(f"Warning: could not write report {args.report}: {exc}", file=sys.stderr)
     if campaign.interrupted:
         print("Interrupted by user. Re-run with --resume to continue.", file=sys.stderr)
         return EXIT_INTERRUPTED
@@ -363,6 +379,26 @@ def _run_termux_export(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _run_status(args: argparse.Namespace) -> int:
+    if args.contacts or args.number or args.have_consent or args.dry_run:
+        return _error("--status runs alone: do not combine it with sending options")
+    try:
+        summary = summarize_log(args.status)
+    except (OSError, UnicodeDecodeError) as exc:
+        return _error(f"cannot read log file {args.status}: {exc}")
+    if summary["rows"] == 0:
+        return _error(f"no result rows found in {args.status}")
+    print(f"Rows: {summary['rows']} ({summary['unique']} unique numbers)")
+    print(f"Latest status per number: {summary['ok']} OK, {summary['failed']} failed")
+    if summary["first_timestamp"]:
+        print(f"Time span: {summary['first_timestamp']} to {summary['last_timestamp']}")
+    for number, detail in summary["failures"][:10]:
+        print(f"  GAGAL {mask_number(number)}: {detail}")
+    if len(summary["failures"]) > 10:
+        print(f"  ... and {len(summary['failures']) - 10} more failed")
+    return EXIT_OK
+
+
 def _run_single_mode(args: argparse.Namespace) -> int:
     if args.resume:
         return _error("--resume belongs to contact-list mode (--contacts)")
@@ -448,6 +484,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Replace {nama} and {nomor} per recipient in contact-list mode")
     parser.add_argument("--intl", action="store_true",
                         help="Also accept international numbers written with a country code")
+    parser.add_argument("--report", metavar="FILE",
+                        help="Write a masked JSON campaign summary to FILE")
+    parser.add_argument("--status", metavar="FILE",
+                        help="Summarize a result log file and exit")
     parser.add_argument("--rate-limit", type=int, default=0, metavar="N",
                         help="Send at most N messages per minute, 0 is off (default: 0)")
     parser.add_argument("--window", metavar="HH:MM-HH:MM",
@@ -465,8 +505,14 @@ def main(argv: list[str] | None = None) -> int:
     range_error = _validate_ranges(args)
     if range_error:
         return _error(range_error)
+    if args.export_termux_contacts is not None and args.status is not None:
+        return _error("--export-termux-contacts and --status cannot be combined")
     if args.export_termux_contacts is not None:
         return _run_termux_export(args)
+    if args.status is not None:
+        return _run_status(args)
+    if args.report and args.dry_run:
+        return _error("--report needs a real send, it cannot be combined with --dry-run")
     if args.contacts and args.number:
         return _error("give either --number or --contacts, not both")
     if not args.contacts and not args.number:

@@ -1,6 +1,7 @@
 import contextlib
 import csv
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -386,6 +387,43 @@ class CliTest(unittest.TestCase):
             )
         self.assertEqual(code, 0)
         sleeper.assert_called_once_with(2.0)
+
+    def test_report_written_after_send(self):
+        report = str(Path(self.tmpdir.name) / "laporan.json")
+        FakeClient.script = [ok(), fail()]
+        code, _, _ = self.run_main(
+            ["-n", "081234567890", "-c", "2", "-d", "0", "--report", report]
+        )
+        self.assertEqual(code, 2)
+        data = json.loads(Path(report).read_text(encoding="utf-8"))
+        self.assertEqual((data["attempted"], data["ok"], data["failed"]), (2, 1, 1))
+        self.assertNotIn("6281234567890", json.dumps(data))
+
+    def test_report_rejected_with_dry_run(self):
+        code, _, err = self.run_main(["-n", "081234567890", "--dry-run", "--report", "x.json"])
+        self.assertEqual(code, 1)
+        self.assertIn("--report", err)
+
+    def test_status_summarizes_log(self):
+        log = self.write(
+            "hasil.csv",
+            "number,status,detail,attempts,timestamp\n"
+            "6281234567890,OK,accepted,1,2026-12-15T09:00:00\n"
+            "6285712345678,GAGAL,boom,2,2026-12-15T09:01:00\n",
+        )
+        code, out, _ = self.run_main(["--status", log], token=None)
+        self.assertEqual(code, 0)
+        self.assertIn("Rows: 2 (2 unique numbers)", out)
+        self.assertIn("1 OK, 1 failed", out)
+        self.assertNotIn("6285712345678", out)
+
+    def test_status_rejected_with_send_and_empty_log(self):
+        contacts = self.write("c.txt", "081234567890\n")
+        empty = self.write("kosong.csv", "number,status,detail,attempts,timestamp\n")
+        code1, _, _ = self.run_main(["--status", empty, "--contacts", contacts], token=None)
+        code2, _, err2 = self.run_main(["--status", empty], token=None)
+        self.assertEqual((code1, code2), (1, 1))
+        self.assertIn("no result rows", err2)
 
     def test_all_failures_exit_2(self):
         FakeClient.script = [fail(), fail()]
