@@ -141,7 +141,19 @@
 
 ## Instalasi
 
-### Opsi A: Unduh ZIP (paling mudah)
+### Opsi A: Pasang dari PyPI (paling mudah)
+
+```bash
+python -m pip install spasms
+spasms --version
+```
+
+Sama caranya di Windows, Linux, dan Termux.
+
+> [!IMPORTANT]
+> Setel token Fonnte kamu sebagai variabel lingkungan (lihat Konfigurasi). Jangan pernah menempel token asli ke file, commit, atau chat.
+
+### Opsi B: Unduh ZIP
 
 1. Buka [halaman repository](https://github.com/nekonaru/spasms) di GitHub
 2. Klik tombol hijau **Code**, pilih **Download ZIP**, lalu ekstrak ke folder pilihanmu
@@ -151,10 +163,7 @@
 python -m pip install -r requirements.txt
 ```
 
-> [!IMPORTANT]
-> Setel token Fonnte kamu sebagai variabel lingkungan (lihat Konfigurasi). Jangan pernah menempel token asli ke file, commit, atau chat.
-
-### Opsi B: Jalankan dari source (untuk development / membaca atau mengubah kode)
+### Opsi C: Jalankan dari source (untuk development / membaca atau mengubah kode)
 
 #### 1. Ambil kode project
 

@@ -11,6 +11,7 @@ Rilis privasi dan test: izin log hanya untuk pemilik dan test transport HTTP asl
 ## Peningkatan
 
 - **Test integrasi transport.** Transport requests yang asli kini diuji terhadap server HTTP lokal, memverifikasi header Authorization, encoding form, dan parsing respons tanpa mock.
+- **Terbit di PyPI.** Pasang dengan `pip install spasms`, sudah diverifikasi di lingkungan bersih.
 
 ## v0.3.0
 
