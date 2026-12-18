@@ -141,7 +141,19 @@
 
 ## Installation
 
-### Option A: Download the ZIP (easiest)
+### Option A: Install from PyPI (easiest)
+
+```bash
+python -m pip install spasms
+spasms --version
+```
+
+Works the same on Windows, Linux, and Termux.
+
+> [!IMPORTANT]
+> Set your Fonnte token as an environment variable (see Configuration). Never paste a real token into a file, a commit, or a chat.
+
+### Option B: Download the ZIP
 
 1. Open the [repository page](https://github.com/nekonaru/spasms) on GitHub
 2. Click the green **Code** button, choose **Download ZIP**, and extract it to a folder of your choice
@@ -151,10 +163,7 @@
 python -m pip install -r requirements.txt
 ```
 
-> [!IMPORTANT]
-> Set your Fonnte token as an environment variable (see Configuration). Never paste a real token into a file, a commit, or a chat.
-
-### Option B: Run from source (for development / to read or change the code)
+### Option C: Run from source (for development / to read or change the code)
 
 #### 1. Get the project code
 

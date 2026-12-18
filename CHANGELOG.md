@@ -11,6 +11,7 @@ Privacy and test release: owner-only log permissions and a real HTTP transport t
 ## Improvements
 
 - **Transport integration test.** The real requests transport is now exercised against a local HTTP server, verifying the Authorization header, form encoding, and response parsing without mocking.
+- **Published on PyPI.** Install with `pip install spasms`, verified in a clean environment.
 
 ## v0.3.0
 
